@@ -154,6 +154,14 @@ func GetLogByTokenId(tokenId int) (logs []*Log, err error) {
 }
 
 func RecordLog(userId int, logType int, content *common.Message) {
+	recordLogWithQuota(userId, logType, 0, content)
+}
+
+func RecordRedemptionTopupLog(userId int, quota int, content *common.Message) {
+	recordLogWithQuota(userId, LogTypeTopup, quota, content)
+}
+
+func recordLogWithQuota(userId int, logType int, quota int, content *common.Message) {
 	if logType == LogTypeConsume && !common.LogConsumeEnabled {
 		return
 	}
@@ -164,6 +172,7 @@ func RecordLog(userId int, logType int, content *common.Message) {
 		Username:  username,
 		CreatedAt: common.GetTimestamp(),
 		Type:      logType,
+		Quota:     quota,
 		Content:   other.setContent([]*common.Message{content}),
 		Other:     other.JSONString(),
 	}

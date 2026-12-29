@@ -10,6 +10,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/aff_setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/performance_setting"
@@ -131,6 +132,8 @@ func InitOptionMap() {
 	common.OptionMap["TopupGroupRatio"] = common.TopupGroupRatio2JSONString()
 	common.OptionMap["Chats"] = setting.Chats2JsonString()
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
+	common.OptionMap["PinnedGroups"] = setting.PinnedGroups2JSONString()
+	common.OptionMap["PinnedModels"] = setting.PinnedModels2JSONString()
 	common.OptionMap["DefaultUseAutoGroup"] = strconv.FormatBool(setting.DefaultUseAutoGroup)
 	common.OptionMap["MaxTokenAutoGroups"] = strconv.Itoa(setting.GetMaxTokenAutoGroups())
 	common.OptionMap["PayMethods"] = operation_setting.PayMethods2JsonString()
@@ -146,6 +149,17 @@ func InitOptionMap() {
 	common.OptionMap["QuotaForNewUser"] = strconv.Itoa(common.QuotaForNewUser)
 	common.OptionMap["QuotaForInviter"] = strconv.Itoa(common.QuotaForInviter)
 	common.OptionMap["QuotaForInvitee"] = strconv.Itoa(common.QuotaForInvitee)
+	// Invitation consumption rebate and withdrawal options. The accessors in
+	// aff_setting clamp every value, so these defaults only seed the option map.
+	common.OptionMap[aff_setting.OptionKeyRebateEnabled] = aff_setting.FormatBoolOption(aff_setting.RebateEnabled())
+	common.OptionMap[aff_setting.OptionKeyRebateRatio] = strconv.Itoa(aff_setting.RebateRatio())
+	common.OptionMap[aff_setting.OptionKeyRebateFreezeDays] = strconv.Itoa(aff_setting.RebateFreezeDays())
+	common.OptionMap[aff_setting.OptionKeyRequirePaidInvitee] = aff_setting.FormatBoolOption(aff_setting.RequirePaidInvitee())
+	common.OptionMap[aff_setting.OptionKeyRebateDailyCapQuota] = strconv.Itoa(aff_setting.RebateDailyCapQuota())
+	common.OptionMap[aff_setting.OptionKeyWithdrawMinQuota] = strconv.Itoa(aff_setting.WithdrawMinQuota())
+	common.OptionMap[aff_setting.OptionKeyWithdrawMethods] = aff_setting.DefaultWithdrawMethodsValue()
+	common.OptionMap[aff_setting.OptionKeyPayoutCoolingHours] = strconv.Itoa(aff_setting.PayoutCoolingHours())
+	common.OptionMap[aff_setting.OptionKeyRebateEnabledAt] = strconv.FormatInt(aff_setting.RebateEnabledAt(), 10)
 	common.OptionMap["QuotaRemindEnabled"] = strconv.FormatBool(common.QuotaRemindEnabled)
 	common.OptionMap["QuotaRemindThreshold"] = strconv.Itoa(common.QuotaRemindThreshold)
 	common.OptionMap["PreConsumedQuota"] = strconv.Itoa(common.PreConsumedQuota)
@@ -223,6 +237,9 @@ func LoadOptionsFromDatabase() error {
 		}
 	}
 	applyPasskeyDomainOptions(passkeyOptions)
+	// An instance migrated from the upstream image only carries AffiliateConfig: copy it
+	// into the flat keys the rebate code reads. Idempotent.
+	MigrateAffiliateConfig()
 	return nil
 }
 
@@ -284,6 +301,12 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "MaxTokenAutoGroups" {
 		return setting.ValidateMaxTokenAutoGroups(value)
+	}
+	if key == "PinnedGroups" {
+		return setting.ValidatePinnedGroupsJSONString(value)
+	}
+	if key == "PinnedModels" {
+		return setting.ValidatePinnedModelsJSONString(value)
 	}
 	return nil
 }
@@ -485,10 +508,7 @@ func updateOptionMap(key string, value string) (err error) {
 		case "DemoSiteEnabled":
 			operation_setting.DemoSiteEnabled = boolValue
 		case "SelfUseModeEnabled":
-			if operation_setting.SelfUseModeEnabled != boolValue {
-				operation_setting.SelfUseModeEnabled = boolValue
-				InvalidatePricingCache()
-			}
+			operation_setting.SelfUseModeEnabled = boolValue
 		case "ModelRequestRateLimitEnabled":
 			setting.ModelRequestRateLimitEnabled = boolValue
 		case "SMTPSSLEnabled":
@@ -538,6 +558,10 @@ func updateOptionMap(key string, value string) (err error) {
 		err = setting.UpdateChatsByJsonString(value)
 	case "AutoGroups":
 		err = setting.UpdateAutoGroupsByJsonString(value)
+	case "PinnedGroups":
+		err = setting.UpdatePinnedGroupsByJSONString(value)
+	case "PinnedModels":
+		err = setting.UpdatePinnedModelsByJSONString(value)
 	case "MaxTokenAutoGroups":
 		err = setting.UpdateMaxTokenAutoGroups(value)
 	case "CustomCallbackAddress":
@@ -654,6 +678,48 @@ func updateOptionMap(key string, value string) (err error) {
 		common.QuotaForInviter, _ = strconv.Atoi(value)
 	case "QuotaForInvitee":
 		common.QuotaForInvitee, _ = strconv.Atoi(value)
+	case aff_setting.OptionKeyRebateEnabled:
+		aff_setting.SetRebateEnabled(aff_setting.ParseBoolOption(value))
+	case aff_setting.OptionKeyRebateRatio:
+		ratio, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return common.NewMessage("Invalid parameters")
+		}
+		aff_setting.SetRebateRatio(ratio)
+	case aff_setting.OptionKeyRebateFreezeDays:
+		days, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return common.NewMessage("Invalid parameters")
+		}
+		aff_setting.SetRebateFreezeDays(days)
+	case aff_setting.OptionKeyRequirePaidInvitee:
+		aff_setting.SetRequirePaidInvitee(aff_setting.ParseBoolOption(value))
+	case aff_setting.OptionKeyRebateDailyCapQuota:
+		capQuota, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return common.NewMessage("Invalid parameters")
+		}
+		aff_setting.SetRebateDailyCapQuota(capQuota)
+	case aff_setting.OptionKeyWithdrawMinQuota:
+		minQuota, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return common.NewMessage("Invalid parameters")
+		}
+		aff_setting.SetWithdrawMinQuota(minQuota)
+	case aff_setting.OptionKeyWithdrawMethods:
+		aff_setting.SetWithdrawMethods(value)
+	case aff_setting.OptionKeyPayoutCoolingHours:
+		hours, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return common.NewMessage("Invalid parameters")
+		}
+		aff_setting.SetPayoutCoolingHours(hours)
+	case aff_setting.OptionKeyRebateEnabledAt:
+		enabledAt, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
+		if err != nil {
+			return common.NewMessage("Invalid parameters")
+		}
+		aff_setting.SetRebateEnabledAt(enabledAt)
 	case "QuotaRemindThreshold":
 		common.QuotaRemindThreshold, _ = strconv.Atoi(value)
 	case "PreConsumedQuota":

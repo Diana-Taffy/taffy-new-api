@@ -263,6 +263,7 @@ export type ModelSettings = {
   UserUsableGroups: string
   GroupGroupRatio: string
   AutoGroups: string
+  PinnedGroups: string
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
   'group_ratio_setting.group_special_usable_group': string
@@ -303,6 +304,7 @@ export type BillingSettings = {
   UserUsableGroups: string
   GroupGroupRatio: string
   AutoGroups: string
+  PinnedGroups: string
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
   'group_ratio_setting.group_special_usable_group': string
@@ -362,6 +364,14 @@ export type BillingSettings = {
 
 export type OperationsSettings = {
   DefaultCollapseSidebar: boolean
+  AffRebateEnabled: boolean
+  AffRebateRatio: number
+  AffRebateFreezeDays: number
+  AffRebateRequirePaidInvitee: boolean
+  AffRebateDailyCapQuota: number
+  AffWithdrawMinQuota: number
+  AffWithdrawMethods: string
+  AffRebateEnabledAt: number
   DemoSiteEnabled: boolean
   SelfUseModeEnabled: boolean
   QuotaRemindEnabled: boolean

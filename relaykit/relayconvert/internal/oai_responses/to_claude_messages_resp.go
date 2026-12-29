@@ -52,7 +52,10 @@ func ResponsesResponseToClaudeMessagesResponse(resp *dto.OpenAIResponsesResponse
 			}
 		case responsesOutputTypeFunctionCall, responsesOutputTypeCustomToolCall:
 			sawToolCall = true
-			callID := responsesToolCallID(output.CallId, output.ID)
+			callID := strings.TrimSpace(output.CallId)
+			if callID == "" {
+				callID = strings.TrimSpace(output.ID)
+			}
 			claudeResponse.Content = append(claudeResponse.Content, dto.ClaudeMediaMessage{
 				Type:  "tool_use",
 				Id:    callID,

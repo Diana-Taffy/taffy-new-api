@@ -1,0 +1,75 @@
+sequenceDiagram
+    autonumber
+    participant C as Client (sk- key)
+    participant R as Router /v1 组
+    participant G as middleware.ConcurrencyGuard
+    participant S as service.ConcurrencyService
+    participant M as model.GetUserConcurrencyQuota
+    participant K as Redis ZSET new-api:concurrency:v1:u:userId
+    participant T as controller.RelayTask
+    participant P as relay.RelayTaskSubmit
+    participant W as task_polling worker
+    participant MT as model.Task
+    participant DB as tasks / subscription_plans
+
+    Note over C,K: ① HTTP 进入：一次推理请求占 1 个额度
+    C->>R: POST /v1/videos
+    R->>G: ConcurrencyGuard()
+    G->>S: AcquireConcurrencySlot(c)
+    S->>M: GetUserConcurrencyQuota(userId)  [HybridCache 15s]
+    M->>DB: SELECT SUM(p.max_concurrency), MIN(s.end_time) WHERE s.end_time > now
+    DB-->>M: limit=2, expire_at
+    alt limit == 0（无有效并发套餐）
+        S-->>G: slot = nil（不碰 Redis，存量零影响）
+    else limit > 0
+        S->>K: EVAL acquire(key, limit, now, deadline, r:reqId)
+        alt ZCARD >= limit
+            K-->>S: {0, in_use}
+            S-->>G: ConcurrencyLimitError{limit,in_use,expire_at}
+            G-->>C: 429 {error:{code:concurrency_limit_exceeded, limit, in_use, expire_at}}
+            Note over C: 前端弹「并发超限」，不再计入任何额度
+        else 占位成功
+            K-->>S: {1, in_use+1}
+            S-->>G: slot{r:reqId}
+        end
+    end
+    G->>T: c.Next()
+
+    Note over T,DB: ② 任务提交：计价、预扣费、上游提交、落库
+    T->>P: RelayTaskSubmit(c, relayInfo)
+    P-->>T: TaskSubmitResult
+    T->>DB: task.InsertWithContext()
+
+    alt 落库失败
+        T-->>G: 返回错误（HTTP 占位随响应结束释放）
+    else 落库成功且立即终态 SUCCESS/FAILURE
+        T->>T: 不转移（任务已结束，不占额度）
+    else 落库成功且非终态
+        Note over T,K: ③ 占位「转移」：总数不变，绝不重复计数
+        T->>S: AttachTaskConcurrencySlot(userId, reqId, taskId)
+        S->>K: EVAL transfer(key, r:reqId, t:taskId, deadline_task)
+        alt 源 member 不存在（无天卡 / Redis 关闭 / 已兜底清理）
+            K-->>S: -1
+            S->>S: 记 warn 日志，不新增占位（fail-open）
+        else 源存在
+            K-->>S: ZADD t:taskId + ZREM r:reqId → ZCARD 不变
+        end
+    end
+    T-->>C: 201 {id: task_id}
+
+    Note over G,K: ④ HTTP 返回：释放源 member（已被移走 → ZREM 返回 0，空操作）
+    G->>S: defer ReleaseConcurrencySlot(slot)
+    S->>K: EVAL release(key, r:reqId)
+
+    Note over K: ⑤ 任务运行中：t:taskId 继续占用额度
+    C->>R: POST /v1/videos（第二个任务，limit=2 时允许）
+    Note over R,K: 同上 acquire，ZCARD 变为 2
+
+    Note over MT,K: ⑥ 任务到达终态：释放占位（轮询唯一 CAS 闸口）
+    W->>MT: task.UpdateWithStatus(fromStatus)
+    MT->>DB: UPDATE tasks SET status=... WHERE status=fromStatus
+    MT->>S: rowsAffected>0 且新状态为终态且旧状态非终态 → ReleaseTaskConcurrencySlot(task)
+    S->>K: EVAL release(key, t:taskId)  [ZREM 幂等]
+    Note over K: 批量失败路径：TaskBulkUpdateByID 之后<br/>AttachTaskConcurrencySlots(tasks) 逐个释放
+
+    Note over K: ⑦ 兜底：崩溃 / 上游卡死<br/>下一次 acquire/count 的 ZREMRANGEBYSCORE -inf now<br/>自动清掉超过 deadline 的占位（slotTTL 后额度归还）

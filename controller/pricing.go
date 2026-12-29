@@ -7,8 +7,8 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/model"
-	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -25,61 +25,19 @@ func filterPricingByUsableGroups(pricing []model.Pricing, usableGroup map[string
 
 	filtered := make([]model.Pricing, 0, len(pricing))
 	for _, item := range pricing {
-		// The pricing cache is shared by all viewers. Rebuild group lists
-		// without changing the cached variants or revealing other groups.
-		item.EnableGroup = usablePricingGroups(item.EnableGroup, usableGroup)
-		if len(item.EnableGroup) == 0 {
-			continue
-		}
-		if !item.OrdinaryPricing {
-			item.OrdinaryPricingGroups = nil
-		} else if item.OrdinaryPricingGroups != nil {
-			item.OrdinaryPricingGroups = usablePricingGroups(item.OrdinaryPricingGroups, usableGroup)
-			item.OrdinaryPricing = len(item.OrdinaryPricingGroups) > 0
-		}
-		variants := item.BillingPluginVariants
-		if len(variants) == 0 {
-			filtered = append(filtered, item)
-			continue
-		}
-		item.BillingPluginVariants = nil
-		for _, variant := range variants {
-			if variant.EnableGroups != nil {
-				variant.EnableGroups = usablePricingGroups(variant.EnableGroups, usableGroup)
-				if len(variant.EnableGroups) == 0 {
-					// Preserve field units for historical logs without offering
-					// this provider's price or disclosing its channel groups.
-					if item.BillingPluginUsageSchemas == nil {
-						item.BillingPluginUsageSchemas = make(map[string]map[string]jsplugin.UsageFieldSchema)
-					}
-					item.BillingPluginUsageSchemas[variant.PluginKey] = variant.BillingUsageSchema
-					continue
-				}
+		// The pricing cache is shared by all viewers.
+		groups := make([]string, 0, len(item.EnableGroup))
+		for _, group := range item.EnableGroup {
+			if _, ok := usableGroup[group]; ok || group == "all" {
+				groups = append(groups, group)
 			}
-			item.BillingPluginVariants = append(item.BillingPluginVariants, variant)
 		}
-		// Clearing a task expression must not expose a saved per-request
-		// price when no remaining channel offers an ordinary quote.
-		if len(item.BillingPluginVariants) == 0 && !item.OrdinaryPricing {
-			item.BillingMode = ""
-			item.BillingExpr = ""
-			item.QuotaType = 0
-			item.ModelPrice = 0
-			item.PriceUnavailable = true
+		if len(groups) > 0 {
+			item.EnableGroup = groups
+			filtered = append(filtered, item)
 		}
-		filtered = append(filtered, item)
 	}
 	return filtered
-}
-
-func usablePricingGroups(groups []string, usable map[string]string) []string {
-	visible := make([]string, 0, len(groups))
-	for _, group := range groups {
-		if _, ok := usable[group]; ok || group == "all" {
-			visible = append(visible, group)
-		}
-	}
-	return visible
 }
 
 func GetPricing(c *gin.Context) {
@@ -99,14 +57,34 @@ func GetPricing(c *gin.Context) {
 		}
 	}
 
+	visiblePinnedGroups := make([]string, 0)
+	for _, g := range setting.GetPinnedGroups() {
+		if _, ok := usableGroup[g]; ok {
+			visiblePinnedGroups = append(visiblePinnedGroups, g)
+		}
+	}
+	listedModelSet := make(map[string]struct{}, len(pricing))
+	for _, item := range pricing {
+		listedModelSet[item.ModelName] = struct{}{}
+	}
+	visiblePinnedModels := make([]string, 0)
+	for _, m := range setting.GetPinnedModels() {
+		if _, ok := listedModelSet[m]; ok {
+			visiblePinnedModels = append(visiblePinnedModels, m)
+		}
+	}
+
 	c.JSON(200, gin.H{
 		"success":            true,
+		"message":            "",
 		"data":               pricing,
 		"vendors":            model.GetVendors(),
 		"group_ratio":        groupRatio,
 		"usable_group":       usableGroup,
 		"supported_endpoint": model.GetSupportedEndpointMap(),
 		"auto_groups":        service.GetUserAutoGroup(userGroup),
+		"pinned_groups":      visiblePinnedGroups,
+		"pinned_models":      visiblePinnedModels,
 		"model_order":        service.BuildModelSquareOrder(pricing),
 		"pricing_version":    "a42d372ccf0b5dd13ecf71203521f9d2",
 	})

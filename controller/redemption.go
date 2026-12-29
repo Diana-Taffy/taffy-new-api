@@ -1,8 +1,11 @@
 package controller
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/QuantumNous/new-api/common"
@@ -11,7 +14,10 @@ import (
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
+
+const maxRedemptionUsesPerUser = 100
 
 func GetAllRedemptions(c *gin.Context) {
 	pageInfo := common.GetPageQuery(c)
@@ -96,35 +102,61 @@ func AddRedemption(c *gin.Context) {
 		common.ApiError(c, err)
 		return
 	}
-	var keys []string
-	for i := 0; i < redemption.Count; i++ {
-		key := common.GetUUID()
-		cleanRedemption := model.Redemption{
-			UserId:      c.GetInt("id"),
-			Name:        redemption.Name,
-			Key:         key,
-			CreatedTime: common.GetTimestamp(),
-			Quota:       redemption.Quota,
-			ExpiredTime: redemption.ExpiredTime,
-		}
-		err = cleanRedemption.Insert()
-		if err != nil {
-			common.SysError(common.LogText("failed to insert redemption: %s", err.Error()))
-			common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Failed to create redemption code, please try again later"), gin.H{"data": keys})
-			return
-		}
-		keys = append(keys, key)
+	if redemption.MaxUsesPerUser < 0 || redemption.MaxUsesPerUser > maxRedemptionUsesPerUser {
+		common.ApiErrorT(c, "Per-user batch limit must be between 0 and 100")
+		return
 	}
-	recordManageAudit(c, "redemption.create", map[string]any{
+	var batchId string
+	if redemption.MaxUsesPerUser > 0 {
+		batchId = fmt.Sprintf("B%s-%s", time.Now().Format("20060102"), strings.ToUpper(common.GetUUID()[:8]))
+	}
+	keys := make([]string, 0, redemption.Count)
+	err = model.DB.Transaction(func(tx *gorm.DB) error {
+		now := common.GetTimestamp()
+		creatorId := c.GetInt("id")
+		for i := 0; i < redemption.Count; i++ {
+			key := common.GetUUID()
+			cleanRedemption := model.Redemption{
+				UserId:         creatorId,
+				Name:           redemption.Name,
+				Key:            key,
+				CreatedTime:    now,
+				Quota:          redemption.Quota,
+				ExpiredTime:    redemption.ExpiredTime,
+				BatchId:        batchId,
+				MaxUsesPerUser: redemption.MaxUsesPerUser,
+			}
+			if insertErr := cleanRedemption.InsertWithTx(tx); insertErr != nil {
+				return insertErr
+			}
+			keys = append(keys, key)
+		}
+		return nil
+	})
+	if err != nil {
+		common.SysError(common.LogText("failed to insert redemption: %s", err.Error()))
+		common.ApiErrorStatus(c, http.StatusOK, common.NewMessage("Failed to create redemption code, please try again later"), gin.H{"data": []string{}})
+		return
+	}
+	auditPayload := map[string]any{
 		"name":  redemption.Name,
 		"count": redemption.Count,
 		"quota": logger.FormatQuota(redemption.Quota),
-	})
-	c.JSON(http.StatusOK, gin.H{
+	}
+	if redemption.MaxUsesPerUser > 0 {
+		auditPayload["batch_id"] = batchId
+		auditPayload["max_uses_per_user"] = redemption.MaxUsesPerUser
+	}
+	recordManageAudit(c, "redemption.create", auditPayload)
+	resp := gin.H{
 		"success": true,
 		"message": "",
 		"data":    keys,
-	})
+	}
+	if batchId != "" {
+		resp["batch_id"] = batchId
+	}
+	c.JSON(http.StatusOK, resp)
 	return
 }
 

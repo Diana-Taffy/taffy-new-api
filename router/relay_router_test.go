@@ -1,7 +1,10 @@
 package router
 
 import (
+	"bytes"
 	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -146,6 +149,116 @@ func TestGeminiRelayHandsLongRunningPredictionToPluginRoute(t *testing.T) {
 	}
 }
 
+func TestStudioReferenceUploadRequiresTokenAndValidMedia(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, i18n.Init())
+	t.Setenv(common.EnvCOSSecretID, "test-id")
+	t.Setenv(common.EnvCOSSecretKey, "test-secret")
+	t.Setenv(common.EnvCOSBucket, "test-bucket-1250000000")
+	t.Setenv(common.EnvCOSRegion, "ap-guangzhou")
+	t.Setenv(common.EnvCOSUploadPrefix, "canvas")
+	t.Setenv(common.EnvStudioCOSUploadPrefix, "studio-assets")
+	t.Setenv(common.EnvCOSMaxBytes, "64")
+	t.Setenv(common.EnvCOSPublicBase, "https://assets.example.test/")
+	t.Setenv(common.EnvCanvasAssetStorage, common.CanvasAssetStorageCOS)
+
+	const png = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+	previousTransport := http.DefaultTransport
+	var uploadedKey string
+	http.DefaultTransport = studioUploadTestTransport(func(req *http.Request) (*http.Response, error) {
+		assert.Empty(t, uploadedKey, "only the valid request may reach COS")
+		assert.Equal(t, http.MethodPut, req.Method)
+		assert.Equal(t, "test-bucket-1250000000.cos.ap-guangzhou.myqcloud.com", req.Host)
+		assert.Equal(t, "image/png", req.Header.Get("Content-Type"))
+		assert.Contains(t, req.Header.Get("Authorization"), "q-ak=test-id")
+		data, err := io.ReadAll(req.Body)
+		assert.NoError(t, err)
+		assert.Equal(t, png, string(data))
+		uploadedKey = strings.TrimPrefix(req.URL.Path, "/")
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = previousTransport })
+
+	user := model.User{Username: "studio-user", Status: common.UserStatusEnabled, Group: "default", Quota: 100, AffCode: "studio1"}
+	require.NoError(t, model.DB.Create(&user).Error)
+	zeroUser := model.User{Username: "studio-zero-user", Status: common.UserStatusEnabled, Group: "default", Quota: 0, AffCode: "studio0"}
+	require.NoError(t, model.DB.Create(&zeroUser).Error)
+	require.NoError(t, model.DB.Create(&model.Token{UserId: user.Id, Key: "studiotesttoken", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}).Error)
+	require.NoError(t, model.DB.Create(&model.Token{UserId: user.Id, Key: "studioexpiredtoken", Status: common.TokenStatusEnabled, ExpiredTime: 1, UnlimitedQuota: true}).Error)
+	require.NoError(t, model.DB.Create(&model.Token{UserId: zeroUser.Id, Key: "studiozerotoken", Status: common.TokenStatusEnabled, ExpiredTime: -1, UnlimitedQuota: true}).Error)
+
+	engine := gin.New()
+	SetRelayRouter(engine)
+	for _, tc := range []struct {
+		name, token, query, file, mime, content string
+		status                                  int
+		code                                    string
+	}{
+		{name: "missing key", status: http.StatusUnauthorized},
+		{name: "query cannot authenticate", query: "?key=sk-studiotesttoken", status: http.StatusUnauthorized},
+		{name: "expired key", token: "studioexpiredtoken", status: http.StatusUnauthorized},
+		{name: "zero quota user rejected", token: "studiozerotoken", file: "user-file.png", mime: "image/png", content: png, status: http.StatusForbidden, code: "insufficient_quota"},
+		{name: "invalid multipart", token: "studiotesttoken", status: http.StatusBadRequest, code: "invalid_request"},
+		{name: "disallowed markup", token: "studiotesttoken", file: "image.png", mime: "image/png", content: "<svg xmlns='dummy'/>", status: http.StatusUnsupportedMediaType, code: "unsupported_media_type"},
+		{name: "non-media bytes", token: "studiotesttoken", file: "image.png", mime: "image/png", content: "MZ\x90\x00", status: http.StatusUnsupportedMediaType, code: "unsupported_media_type"},
+		{name: "too large", token: "studiotesttoken", file: "image.png", mime: "image/png", content: strings.Repeat("x", 65), status: http.StatusRequestEntityTooLarge, code: "payload_too_large"},
+		{name: "mismatched MIME", token: "studiotesttoken", file: "image.png", mime: "video/mp4", content: png, status: http.StatusUnsupportedMediaType, code: "unsupported_media_type"},
+		{name: "valid upload", token: "studiotesttoken", file: "user-file.png", mime: "image/png", content: png, status: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body bytes.Buffer
+			form := multipart.NewWriter(&body)
+			if tc.file != "" {
+				part, err := form.CreatePart(map[string][]string{
+					"Content-Disposition": {`form-data; name="file"; filename="` + tc.file + `"`},
+					"Content-Type":        {tc.mime},
+				})
+				require.NoError(t, err)
+				_, err = part.Write([]byte(tc.content))
+				require.NoError(t, err)
+			}
+			require.NoError(t, form.Close())
+			req := httptest.NewRequest(http.MethodPost, "/v1/studio/assets"+tc.query, &body)
+			req.Header.Set("Content-Type", form.FormDataContentType())
+			if tc.token != "" {
+				req.Header.Set("Authorization", "Bearer sk-"+tc.token)
+			}
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, req)
+			require.Equal(t, tc.status, response.Code)
+			if tc.code != "" {
+				var payload struct {
+					Error struct{ Code string }
+				}
+				require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+				assert.Equal(t, tc.code, payload.Error.Code)
+			}
+			if tc.status == http.StatusOK {
+				var payload struct {
+					Success bool
+					Data    struct {
+						URL, Key, Mime string
+						Size           int
+					}
+				}
+				require.NoError(t, common.Unmarshal(response.Body.Bytes(), &payload))
+				assert.True(t, payload.Success)
+				assert.Regexp(t, `^studio-assets/\d{4}/\d{2}/ref-[a-f0-9]{32}\.png$`, payload.Data.Key)
+				assert.Equal(t, uploadedKey, payload.Data.Key)
+				assert.Equal(t, "https://assets.example.test/"+uploadedKey, payload.Data.URL)
+				assert.Equal(t, "image/png", payload.Data.Mime)
+				assert.Equal(t, len(png), payload.Data.Size)
+			}
+		})
+	}
+}
+
+type studioUploadTestTransport func(*http.Request) (*http.Response, error)
+
+func (f studioUploadTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
 func setupRelayRouterTestDB(t *testing.T) {
 	t.Helper()
 
@@ -164,7 +277,7 @@ func setupRelayRouterTestDB(t *testing.T) {
 	require.NoError(t, os.Setenv("SQL_DSN", "local"))
 	require.NoError(t, model.InitDB())
 	model.LOG_DB = model.DB
-	require.NoError(t, model.DB.AutoMigrate(&model.User{}, &model.Token{}, &model.Ability{}))
+	require.NoError(t, model.DB.AutoMigrate(&model.User{}, &model.Token{}, &model.Ability{}, &model.UserSubscription{}))
 
 	t.Cleanup(func() {
 		if sqlDB, err := model.DB.DB(); err == nil {

@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/MoeForge/moego/ojson"
+	"github.com/MoeForge/moego/regexp"
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/cachex"
 	"github.com/QuantumNous/new-api/relaykit/dto"
-	"github.com/QuantumNous/new-api/relaykit/match"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/gin-gonic/gin"
@@ -38,6 +38,8 @@ var (
 
 	channelAffinityUsageCacheStatsOnce  sync.Once
 	channelAffinityUsageCacheStatsCache *cachex.HybridCache[ChannelAffinityUsageCacheCounters]
+
+	channelAffinityRegexCache sync.Map // map[string]*regexp.Regexp
 )
 
 type channelAffinityMeta struct {
@@ -244,6 +246,30 @@ func ClearChannelAffinityCacheByRuleName(ruleName string) (int, error) {
 		return 0, common.NewMessage("Network connection failed or server not responding")
 	}
 	return deleted, nil
+}
+
+func matchAnyRegexCached(patterns []string, s string) bool {
+	if len(patterns) == 0 || s == "" {
+		return false
+	}
+	for _, pattern := range patterns {
+		if pattern == "" {
+			continue
+		}
+		re, ok := channelAffinityRegexCache.Load(pattern)
+		if !ok {
+			compiled, err := regexp.Compile(pattern)
+			if err != nil {
+				continue
+			}
+			re = compiled
+			channelAffinityRegexCache.Store(pattern, re)
+		}
+		if re.(*regexp.Regexp).MatchString(s) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchAnyIncludeFold(patterns []string, s string) bool {
@@ -538,10 +564,10 @@ func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup 
 	}
 
 	for _, rule := range setting.Rules {
-		if !match.Regex.Any(modelName, rule.ModelRegex) {
+		if !matchAnyRegexCached(rule.ModelRegex, modelName) {
 			continue
 		}
-		if len(rule.PathRegex) > 0 && !match.Regex.Any(path, rule.PathRegex) {
+		if len(rule.PathRegex) > 0 && !matchAnyRegexCached(rule.PathRegex, path) {
 			continue
 		}
 		if len(rule.UserAgentInclude) > 0 && !matchAnyIncludeFold(rule.UserAgentInclude, userAgent) {
@@ -559,7 +585,7 @@ func GetPreferredChannelByAffinity(c *gin.Context, modelName string, usingGroup 
 		if affinityValue == "" {
 			continue
 		}
-		if rule.ValueRegex != "" && !match.Regex.Match(affinityValue, rule.ValueRegex) {
+		if rule.ValueRegex != "" && !matchAnyRegexCached([]string{rule.ValueRegex}, affinityValue) {
 			continue
 		}
 

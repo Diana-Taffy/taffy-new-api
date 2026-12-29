@@ -207,7 +207,7 @@ export function MissingModelsDialog({
                       onClick={() => handleConfigureModel(modelName)}
                     >
                       <Plus className='h-4 w-4' />
-                      {t('Configure')}
+                      Configure
                     </Button>
                   </div>
                 ))}

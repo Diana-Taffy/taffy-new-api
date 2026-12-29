@@ -84,6 +84,9 @@ const serverErrorMessageKeys = {
   TELEGRAM_BIND_USER_DELETED: 'This user account no longer exists.',
   TELEGRAM_BIND_USER_DISABLED: 'This user account is disabled.',
   TELEGRAM_BIND_INTERNAL_ERROR: 'Telegram binding failed. Please try again.',
+  // Relay 429: every concurrency slot of the caller's day pass is taken.
+  concurrency_limit_exceeded:
+    'Concurrency limit reached. Wait for a running request or task to finish, or buy an add-on pack.',
 } as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {

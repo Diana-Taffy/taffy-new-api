@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/QuantumNous/new-api/service"
@@ -84,6 +83,7 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"GET /api/user/aff":                            accessTokenScopeRule("wallet:read"),
 	"GET /api/user/topup/info":                     accessTokenScopeRule("wallet:read"),
 	"GET /api/user/topup/self":                     accessTokenScopeRule("wallet:read"),
+	"GET /api/user/wallet/records":                 accessTokenScopeRule("wallet:read"),
 	"POST /api/user/topup":                         accessTokenScopeRule("wallet:write"),
 	"POST /api/user/pay":                           accessTokenScopeRule("wallet:write"),
 	"POST /api/user/amount":                        accessTokenScopeRule("wallet:read"),
@@ -95,6 +95,13 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"POST /api/user/waffo-pancake/amount":          accessTokenScopeRule("wallet:read"),
 	"POST /api/user/waffo-pancake/pay":             accessTokenScopeRule("wallet:write"),
 	"POST /api/user/aff_transfer":                  accessTokenScopeRule("wallet:write"),
+	"GET /api/user/aff/summary":                    accessTokenScopeRule("wallet:read"),
+	"GET /api/user/aff/invitees":                   accessTokenScopeRule("wallet:read"),
+	"GET /api/user/aff/rebates":                    accessTokenScopeRule("wallet:read"),
+	"GET /api/user/aff/withdrawals":                accessTokenScopeRule("wallet:read"),
+	"POST /api/user/aff/withdrawals":               accessTokenScopeRule("wallet:write"),
+	"GET /api/user/aff/payout_account":             accessTokenScopeRule("wallet:read"),
+	"PUT /api/user/aff/payout_account":             accessTokenScopeRule("wallet:write"),
 	"PUT /api/user/setting":                        accessTokenScopeRule("profile:write"),
 	"GET /api/user/2fa/status":                     accessTokenScopeRule("account_security:read"),
 	"POST /api/user/2fa/setup":                     accessTokenScopeRule("account_security:write"),
@@ -120,6 +127,12 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 	"PUT /api/user/":                                   accessTokenScopeRule("user:write"),
 	"DELETE /api/user/:id":                             accessTokenScopeRule("user:write"),
 	"DELETE /api/user/:id/reset_passkey":               accessTokenScopeRule("user:write"),
+	"GET /api/aff/withdrawals":                         accessTokenScopeRule("user:read"),
+	"GET /api/aff/rebates":                             accessTokenScopeRule("user:read"),
+	"POST /api/aff/withdrawals/:id/approve":            accessTokenScopeRule("user:write"),
+	"POST /api/aff/withdrawals/:id/paid":               accessTokenScopeRule("user:write"),
+	"POST /api/aff/withdrawals/:id/reject":             accessTokenScopeRule("user:write"),
+	"DELETE /api/aff/withdrawals/:id":                  accessTokenScopeRule("user:write"),
 	"GET /api/user/2fa/stats":                          accessTokenScopeRule("user:read"),
 	"DELETE /api/user/:id/2fa":                         accessTokenScopeRule("user:write"),
 
@@ -317,42 +330,9 @@ var accessTokenRouteRules = map[string]accessTokenRouteRule{
 }
 
 var (
-	dashboardRoutesMu    sync.RWMutex
-	permissionRouteRules = map[string]accessTokenRouteRule{}
-	dashboardPostAliases = map[string]string{}
+	permissionRouteRulesMu sync.RWMutex
+	permissionRouteRules   = map[string]accessTokenRouteRule{}
 )
-
-// DeclareDashboardPostAlias binds a POST route to the original operation for
-// authorization and audit actions. The actual request method and path remain
-// unchanged in the audit log.
-func DeclareDashboardPostAlias(method, path, postPath string) {
-	original, alias := method+" "+path, "POST "+postPath
-	if _, ok := accessTokenRouteRules[original]; !ok {
-		panic("missing access token rule for " + original)
-	}
-	if _, ok := accessTokenRouteRules[alias]; ok {
-		panic("duplicate dashboard route " + alias)
-	}
-	dashboardRoutesMu.Lock()
-	defer dashboardRoutesMu.Unlock()
-	if existing, ok := dashboardPostAliases[alias]; ok && existing != original {
-		panic("conflicting dashboard alias " + alias)
-	}
-	dashboardPostAliases[alias] = original
-}
-
-func dashboardOperation(key string) string {
-	if !strings.HasPrefix(key, "POST ") {
-		return key
-	}
-	dashboardRoutesMu.RLock()
-	original, ok := dashboardPostAliases[key]
-	dashboardRoutesMu.RUnlock()
-	if ok {
-		return original
-	}
-	return key
-}
 
 // DeclareAccessTokenPermissionRoute records that the Casbin permission guarding
 // a route is also the token scope it requires. It runs while routes are
@@ -363,8 +343,8 @@ func DeclareAccessTokenPermissionRoute(method, fullPath string, permission authz
 	if _, ok := accessTokenRouteRules[key]; ok {
 		panic(fmt.Sprintf("access token route %s is declared twice", key))
 	}
-	dashboardRoutesMu.Lock()
-	defer dashboardRoutesMu.Unlock()
+	permissionRouteRulesMu.Lock()
+	defer permissionRouteRulesMu.Unlock()
 	if existing, ok := permissionRouteRules[key]; ok && existing != rule {
 		panic(fmt.Sprintf("access token route %s is declared with %s and %s", key, existing.scope, rule.scope))
 	}
@@ -373,21 +353,20 @@ func DeclareAccessTokenPermissionRoute(method, fullPath string, permission authz
 
 // AccessTokenRouteRule returns the rule for "METHOD /full/path".
 func AccessTokenRouteRule(key string) (accessTokenRouteRule, bool) {
-	if rule, ok := accessTokenRouteRules[dashboardOperation(key)]; ok {
+	if rule, ok := accessTokenRouteRules[key]; ok {
 		return rule, true
 	}
-	dashboardRoutesMu.RLock()
-	defer dashboardRoutesMu.RUnlock()
+	permissionRouteRulesMu.RLock()
+	defer permissionRouteRulesMu.RUnlock()
 	rule, ok := permissionRouteRules[key]
 	return rule, ok
 }
 
 // AccessTokenRouteRuleKeys lists every declared route key, sorted.
 func AccessTokenRouteRuleKeys() []string {
-	dashboardRoutesMu.RLock()
+	permissionRouteRulesMu.RLock()
 	keys := slices.Collect(maps.Keys(permissionRouteRules))
-	keys = slices.AppendSeq(keys, maps.Keys(dashboardPostAliases))
-	dashboardRoutesMu.RUnlock()
+	permissionRouteRulesMu.RUnlock()
 	keys = slices.AppendSeq(keys, maps.Keys(accessTokenRouteRules))
 	slices.Sort(keys)
 	return keys

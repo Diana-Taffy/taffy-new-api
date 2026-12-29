@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -250,6 +251,95 @@ func TestTaskListsOmitPersistedSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, exists)
 	assert.JSONEq(t, string(task.Data), string(stored.Data), "single-task lookups keep the snapshot")
+}
+
+func TestGetUserTaskVideoFilter(t *testing.T) {
+	owner := setupGenericTaskTest(t).UserId
+	originalDialect := common.MainDatabaseType()
+	common.SetMainDatabaseType(common.DatabaseType(model.DB.Dialector.Name()))
+	t.Cleanup(func() { common.SetMainDatabaseType(originalDialect) })
+
+	fixtures := []model.Task{
+		{TaskID: "task_old_video", Platform: "17", Action: "generate", Status: model.TaskStatusSuccess,
+			FailReason: "https://private-upstream.invalid/legacy.mp4"},
+		{TaskID: "task_old_platform", Platform: constant.TaskPlatform(strconv.Itoa(constant.ChannelTypeSora)), Status: model.TaskStatusFailure,
+			FailReason: "Provider says https://private-upstream.invalid/status?key=secret"},
+		{TaskID: "task_edit", Platform: "xai", Action: "video_edit", Status: model.TaskStatusInProgress},
+		{TaskID: "task_suno", Platform: constant.TaskPlatformSuno, Action: "generate", Status: model.TaskStatusSuccess},
+		{TaskID: "task_midjourney", Platform: constant.TaskPlatformMidjourney, Action: "generate", Status: model.TaskStatusSuccess},
+		{TaskID: "task_image", Platform: "doubao", Action: "text_to_image", Status: model.TaskStatusSuccess},
+		{TaskID: "task_generic_generate", Platform: "custom", Action: "generate", Status: model.TaskStatusSuccess},
+		{TaskID: "task_old_named", Platform: "vidu", Action: "referenceGenerate", Status: model.TaskStatusQueued},
+		{TaskID: "task_path", Platform: "custom", Action: "generate", Status: model.TaskStatusSuccess,
+			Properties: model.Properties{OriginModelName: "public-video-model", UpstreamModelName: "provider-model"},
+			Data:       []byte(`{"url":"https://private-upstream.invalid/raw.mp4"}`),
+			PrivateData: model.TaskPrivateData{
+				Key: "provider-credential", ResultURL: "https://private-upstream.invalid/video.mp4",
+				Execution: &model.TaskExecutionSnapshot{RequestID: "request-secret", RequestPath: "/v1/videos"},
+			}},
+		{TaskID: "task_old_image", Platform: "17", Action: "generate", Status: model.TaskStatusSuccess,
+			PrivateData: model.TaskPrivateData{Execution: &model.TaskExecutionSnapshot{RequestPath: "/v1/images/generations"}}},
+		{TaskID: "task_foreign_video", UserId: owner + 1, Platform: "doubao", Action: constant.TaskActionTextToVideo, Status: model.TaskStatusSuccess},
+	}
+	for i := range fixtures {
+		if fixtures[i].UserId == 0 {
+			fixtures[i].UserId = owner
+		}
+	}
+	require.NoError(t, model.DB.Create(&fixtures).Error)
+
+	for _, tc := range []struct {
+		name, query string
+		total       int
+		ids         []string
+	}{
+		{"first page", "?kind=video&page_size=2", 5, []string{"task_path", "task_old_named"}},
+		{"second page", "?kind=video&page_size=2&p=2", 5, []string{"task_edit", "task_old_platform"}},
+		{"last page", "?kind=video&page_size=2&p=3", 5, []string{"task_old_video"}},
+		{"past end", "?kind=video&page_size=2&p=4", 5, []string{}},
+		{"combined filters", "?kind=video&platform=17&status=SUCCESS", 1, []string{"task_old_video"}},
+		{"foreign lookup", "?kind=video&task_id=task_foreign_video&user_id=" + strconv.Itoa(owner+1), 0, []string{}},
+		{"unfiltered", "?page_size=2", 11, []string{"task_old_image", "task_path"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequest(http.MethodGet, "/api/task/self"+tc.query, nil)
+			c.Set("id", owner)
+			c.Set("role", common.RoleRootUser)
+			GetUserTask(c)
+
+			require.Equal(t, http.StatusOK, recorder.Code)
+			var response struct {
+				Success bool `json:"success"`
+				Data    struct {
+					Total int `json:"total"`
+					Items []struct {
+						TaskID     string `json:"task_id"`
+						FailReason string `json:"fail_reason"`
+					} `json:"items"`
+				} `json:"data"`
+			}
+			require.NoError(t, common.Unmarshal(recorder.Body.Bytes(), &response))
+			assert.True(t, response.Success)
+			assert.Equal(t, tc.total, response.Data.Total)
+			ids := make([]string, len(response.Data.Items))
+			for i, item := range response.Data.Items {
+				ids[i] = item.TaskID
+				if item.TaskID == "task_old_platform" {
+					assert.Equal(t, "Task failed", item.FailReason)
+				}
+			}
+			assert.Equal(t, tc.ids, ids)
+			for _, hidden := range []string{"private-upstream.invalid", "provider-credential", "request-secret", `"result_url"`, `"admin_info"`, `"root_info"`} {
+				assert.NotContains(t, recorder.Body.String(), hidden)
+			}
+			if tc.name == "first page" {
+				assert.Contains(t, recorder.Body.String(), `"origin_model_name":"public-video-model"`)
+				assert.NotContains(t, recorder.Body.String(), "provider-model")
+			}
+		})
+	}
 }
 
 func TestTaskArtifactAccessRequiresActiveOwner(t *testing.T) {

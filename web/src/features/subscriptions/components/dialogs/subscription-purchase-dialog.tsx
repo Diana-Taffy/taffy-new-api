@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Crown, CalendarClock, Package } from 'lucide-react'
+import { Crown, CalendarClock, Layers, Package } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -62,6 +62,18 @@ interface Props {
   onPurchaseSuccess?: () => void | Promise<void>
 }
 
+function isSafeHttpUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  const trimmed = raw.trim()
+  if (!trimmed) return false
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 export function SubscriptionPurchaseDialog(props: Props) {
   const { t } = useTranslation()
   const { currency } = useSystemConfig()
@@ -87,6 +99,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
     props.enableOnlineTopUp && (props.epayMethods || []).length > 0
   const hasAnyPayment = hasStripe || hasCreem || hasWaffoPancake || hasEpay
   const totalAmount = Number(plan.total_amount || 0)
+  const maxConcurrency = Number(plan.max_concurrency || 0)
   const price = Number(plan.price_amount || 0).toFixed(2)
   const quotaPerUnit =
     currency?.quotaPerUnit && currency.quotaPerUnit > 0
@@ -107,8 +120,8 @@ export function SubscriptionPurchaseDialog(props: Props) {
     setPaying(true)
     try {
       const res = await paySubscriptionStripe({ plan_id: plan.id })
-      if (res.message === 'success' && res.data?.pay_link) {
-        window.open(res.data.pay_link, '_blank')
+      if (res.message === 'success' && isSafeHttpUrl(res.data?.pay_link)) {
+        window.open(res.data.pay_link, '_blank', 'noopener,noreferrer')
         toast.success(t('Payment page opened'))
         props.onOpenChange(false)
       } else {
@@ -125,8 +138,8 @@ export function SubscriptionPurchaseDialog(props: Props) {
     setPaying(true)
     try {
       const res = await paySubscriptionCreem({ plan_id: plan.id })
-      if (res.message === 'success' && res.data?.checkout_url) {
-        window.open(res.data.checkout_url, '_blank')
+      if (res.message === 'success' && isSafeHttpUrl(res.data?.checkout_url)) {
+        window.open(res.data.checkout_url, '_blank', 'noopener,noreferrer')
         toast.success(t('Payment page opened'))
         props.onOpenChange(false)
       } else {
@@ -145,7 +158,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
     setPaying(true)
     try {
       const res = await paySubscriptionWaffoPancake({ plan_id: plan.id })
-      if (res.message === 'success' && res.data?.checkout_url) {
+      if (res.message === 'success' && isSafeHttpUrl(res.data?.checkout_url)) {
         toast.success(t('Redirecting to payment page...'))
         window.location.href = res.data.checkout_url
       } else {
@@ -173,7 +186,7 @@ export function SubscriptionPurchaseDialog(props: Props) {
         plan_id: plan.id,
         payment_method: selectedEpayMethod,
       })
-      if (res.message === 'success' && res.url) {
+      if (res.message === 'success' && isSafeHttpUrl(res.url)) {
         const form = document.createElement('form')
         form.action = res.url
         form.method = 'POST'
@@ -275,6 +288,19 @@ export function SubscriptionPurchaseDialog(props: Props) {
               {totalAmount > 0 ? formatQuota(totalAmount) : t('Unlimited')}
             </span>
           </div>
+          {maxConcurrency > 0 && (
+            <div className='flex items-center justify-between'>
+              <span className='text-muted-foreground text-sm'>
+                {t('Concurrent Requests')}
+              </span>
+              <span className='flex items-center gap-1 text-sm'>
+                <Layers className='h-3.5 w-3.5' />
+                {maxConcurrency === 1
+                  ? t('+{{n}} concurrent', { n: maxConcurrency })
+                  : t('{{n}} concurrent', { n: maxConcurrency })}
+              </span>
+            </div>
+          )}
           {plan.upgrade_group && (
             <div className='flex items-center justify-between'>
               <span className='text-muted-foreground text-sm'>

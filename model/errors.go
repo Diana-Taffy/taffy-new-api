@@ -1,6 +1,9 @@
 package model
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Common errors
 var (
@@ -23,7 +26,22 @@ var (
 )
 
 // Redemption errors
-var ErrRedeemFailed = errors.New("redeem.failed")
+var (
+	ErrRedeemFailed            = errors.New("redeem.failed")
+	ErrRedeemBatchLimitReached = errors.New("redeem.batch_limit_reached")
+)
+
+type RedeemBatchLimitError struct {
+	Limit int
+}
+
+func (e *RedeemBatchLimitError) Error() string {
+	return fmt.Sprintf("redemption batch limit reached (max %d per user)", e.Limit)
+}
+
+func (e *RedeemBatchLimitError) Unwrap() error {
+	return ErrRedeemBatchLimitReached
+}
 
 // 2FA errors
 var ErrTwoFANotEnabled = errors.New("2fa not enabled")

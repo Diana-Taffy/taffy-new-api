@@ -2,9 +2,25 @@
 
 ![new-api](/web/public/logo.png)
 
-# New API
+# Taffy New API
 
-**An AI gateway for models, applications, and agents**
+**An enhanced AI gateway forked from [QuantumNous/new-api](https://github.com/QuantumNous/new-api), integrating Infinite Canvas, Video Studio, and operational enhancements**
+
+> 🌐 **Live Demo / Hosted Service**: [api.taffcloud.xyz](https://api.taffcloud.xyz)
+>
+> 🔗 **Upstream & Integrated Open-Source Projects**:
+> - **[QuantumNous/new-api](https://github.com/QuantumNous/new-api)** — Core AI gateway framework (AGPL-3.0)
+> - **[basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)** — Embedded Infinite Canvas workflow
+> - **[wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield)** — Embedded Video Studio (OpenHiggsfield)
+
+### ✨ Key Customizations in Taffy New API
+
+- **Embedded Infinite Canvas (`/canvas`)**: Integrated [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) with local reference asset storage, universal reference mode, flexible duration/resolution controls, and OpenAI-video standard compatibility.
+- **Embedded Video Studio (`/create`)**: Integrated [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield) for multi-model video & image creation with unified prompt bar, history gallery, and media download/preview.
+- **Model Plaza & Pricing Enhancements**: Structured video capability badges (reference image/video/audio limits, duration, prompt length), task tier pricing display, plus one-click **Pinned Recommended Groups & Pinned Models** with golden highlight.
+- **API Key Group Pinning**: Admin-configurable pinned recommended groups with visual highlight in the API key group selector.
+- **Wallet & Redemption Operations**: User-facing recharge history with admin top-up remarks, multi-plan concurrency subscription dialog, and **per-batch redemption code claim limits** (e.g., 1 claim per user per batch).
+- **Compliance Notice Banner**: Configurable top region notice banner on both console and public pages.
 
 <p align="center">
   <a href="./README.zh_CN.md">简体中文</a> |
@@ -246,8 +262,6 @@ For production, put the console behind HTTPS and configure your reverse proxy fo
 
 Pin an image version from [Releases](https://github.com/QuantumNous/new-api/releases), review its upgrade notes, and back up before upgrading. The `latest` tag follows published builds and can change; migrations and compatibility must be assessed for your existing installation.
 
-**Existing Compose deployments** need `stop_grace_period: 3m` under the `new-api` service in the local `docker-compose.yml`. Pulling a new image leaves this file unchanged. On the first upgrade, run `docker compose up -d --timeout 180 new-api` to give the old container up to three minutes to finish active requests and write pending batch updates to the database.
-
 <a id="development"></a>
 
 ## Development and extensions
@@ -310,6 +324,9 @@ For bug reports, include the version, deployment method, reproduction steps, and
 |------|------|
 | [One API](https://github.com/songquanpeng/one-api) | Original project base |
 | [Midjourney-Proxy](https://github.com/novicezk/midjourney-proxy) | Midjourney interface support |
+| [QuantumNous/new-api](https://github.com/QuantumNous/new-api) | Upstream AI gateway base (forked from this repository) |
+| [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) | Embedded Infinite Canvas (无限画布) frontend & workflow |
+| [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield) | Embedded Video Studio (视频创作台 / OpenHiggsfield) frontend |
 
 ### Supporting Tools
 

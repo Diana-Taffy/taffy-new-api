@@ -88,6 +88,7 @@ import {
   getUser,
   getGroups,
   getPermissionCatalog,
+  rebindUserInviter,
 } from '../api'
 import { BINDING_FIELDS, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
@@ -118,6 +119,11 @@ export function UsersMutateDrawer({
   const currentUser = useAuthStore((s) => s.auth.user)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [quotaDialogOpen, setQuotaDialogOpen] = useState(false)
+  // The inviter is managed separately from the form payload: it goes through the
+  // manage endpoint, which keeps the rebate cursor consistent.
+  const [inviterCurrent, setInviterCurrent] = useState<number>(0)
+  const [inviterInput, setInviterInput] = useState('')
+  const [inviterError, setInviterError] = useState('')
   // Matrix as loaded from the server; an unchanged matrix is not resubmitted so
   // routine edits of an administrator do not require step-up verification.
   const loadedPermissions = useRef<AdminPermissionMatrix | undefined>(undefined)
@@ -147,10 +153,14 @@ export function UsersMutateDrawer({
   useEffect(() => {
     if (open && isUpdate && currentRow) {
       // For update, fetch fresh data
+      setInviterInput('')
+      setInviterError('')
+      setInviterCurrent(currentRow.inviter_id ?? 0)
       getUser(currentRow.id)
         .then((result) => {
           if (result.success && result.data) {
             loadedPermissions.current = result.data.admin_permissions
+            setInviterCurrent(result.data.inviter_id ?? 0)
             form.reset(transformUserToFormDefaults(result.data))
           } else {
             handleServerError(result, t('Failed to load'))
@@ -172,6 +182,20 @@ export function UsersMutateDrawer({
   const canEditAdminPermissions = currentUser?.role === ROLE.SUPER_ADMIN
   const targetIsAdmin = (selectedRole ?? currentRow?.role ?? 0) >= ROLE.ADMIN
 
+  /**
+   * Turn the inviter input into a payload: a number is a user id, a 4-character
+   * code is resolved on the server. Returns undefined for input we cannot send.
+   */
+  const parseInviterInput = (
+    value: string
+  ): { inviter_id?: number; inviter_aff_code?: string } | null | undefined => {
+    const text = value.trim()
+    if (!text) return null
+    if (/^\d+$/.test(text)) return { inviter_id: Number(text) }
+    if (/^[A-Za-z0-9]{4}$/.test(text)) return { inviter_aff_code: text }
+    return undefined
+  }
+
   const onSubmit = async (data: UserFormValues) => {
     if (!isUpdate || data.password) {
       if (!accountPasswordSchema.safeParse(data.password ?? '').success) {
@@ -182,6 +206,15 @@ export function UsersMutateDrawer({
         return
       }
     }
+
+    const inviterTarget = isUpdate ? parseInviterInput(inviterInput) : null
+    if (inviterTarget === undefined) {
+      setInviterError(
+        t('Enter a user ID or a 4-character invitation code')
+      )
+      return
+    }
+    setInviterError('')
 
     setIsSubmitting(true)
     try {
@@ -240,11 +273,20 @@ export function UsersMutateDrawer({
         : await createUser(payload, proofToken)
 
       if (result.success) {
-        toast.success(
-          isUpdate
-            ? t(SUCCESS_MESSAGES.USER_UPDATED)
-            : t(SUCCESS_MESSAGES.USER_CREATED)
-        )
+        if (isUpdate && currentRow && inviterTarget) {
+          const rebind = await rebindUserInviter(currentRow.id, inviterTarget)
+          if (!rebind.success) {
+            handleServerError(rebind, t('Failed to update invitation relation'))
+            return
+          }
+          toast.success(t('Invitation relation updated'))
+        } else {
+          toast.success(
+            isUpdate
+              ? t(SUCCESS_MESSAGES.USER_UPDATED)
+              : t(SUCCESS_MESSAGES.USER_CREATED)
+          )
+        }
         onOpenChange(false)
         triggerRefresh()
       } else {
@@ -423,6 +465,54 @@ export function UsersMutateDrawer({
                   )}
                 />
               </SideDrawerSection>
+
+              {/* Invitation relation (Update only) */}
+              {isUpdate && (
+                <SideDrawerSection>
+                  <h3 className='text-sm font-medium'>
+                    {t('Invitation relation')}
+                  </h3>
+
+                  <div className='space-y-1'>
+                    <div className='text-muted-foreground text-xs'>
+                      {t('Inviter ID')}
+                    </div>
+                    <div className='text-sm tabular-nums'>
+                      {inviterCurrent > 0 ? inviterCurrent : '—'}
+                    </div>
+                  </div>
+
+                  <div className='space-y-1'>
+                    <label
+                      htmlFor='user-inviter-input'
+                      className='text-sm font-medium'
+                    >
+                      {t('Inviter ID')} / {t('Invitation code')}
+                    </label>
+                    <Input
+                      id='user-inviter-input'
+                      value={inviterInput}
+                      onChange={(event) => {
+                        setInviterInput(event.target.value)
+                        setInviterError('')
+                      }}
+                      placeholder={t(
+                        'Leave empty to keep it unchanged, enter 0 to unbind'
+                      )}
+                    />
+                    <p className='text-muted-foreground text-xs'>
+                      {inviterInput.trim() === '0'
+                        ? t('The invitation relation will be removed')
+                        : t(
+                            'Leave empty to keep it unchanged, enter 0 to unbind'
+                          )}
+                    </p>
+                    {inviterError ? (
+                      <p className='text-destructive text-xs'>{inviterError}</p>
+                    ) : null}
+                  </div>
+                </SideDrawerSection>
+              )}
 
               {/* Group & Quota Settings (Update only) */}
               {isUpdate && (

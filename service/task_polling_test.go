@@ -563,12 +563,10 @@ func TestUpdateVideoTasksSlowChannelDoesNotBlockOtherChannels(t *testing.T) {
 	slowTask := seedPollingTask(t, slowChannelID, "task_public_slow", "upstream_slow_1")
 	fastFirst := seedPollingTask(t, fastChannelID, "task_public_fast_1", "upstream_fast_parallel_1")
 	fastSecond := seedPollingTask(t, fastChannelID, "task_public_fast_2", "upstream_fast_parallel_2")
-	slowID := slowTask.GetUpstreamTaskID()
-	firstID, secondID := fastFirst.GetUpstreamTaskID(), fastSecond.GetUpstreamTaskID()
 
 	adaptor := &taskPollingFetchAdaptor{
 		fetched:      make(chan string, 4),
-		blockTaskID:  slowID,
+		blockTaskID:  slowTask.GetUpstreamTaskID(),
 		blockStarted: make(chan struct{}),
 		releaseBlock: make(chan struct{}),
 	}
@@ -587,16 +585,16 @@ func TestUpdateVideoTasksSlowChannelDoesNotBlockOtherChannels(t *testing.T) {
 	gopool.Go(func() {
 		errCh <- UpdateVideoTasks(context.Background(), constant.TaskPlatform("kling"), map[int][]string{
 			slowChannelID: {
-				slowID,
+				slowTask.GetUpstreamTaskID(),
 			},
 			fastChannelID: {
-				firstID,
-				secondID,
+				fastFirst.GetUpstreamTaskID(),
+				fastSecond.GetUpstreamTaskID(),
 			},
 		}, map[string]*model.Task{
-			slowID:   slowTask,
-			firstID:  fastFirst,
-			secondID: fastSecond,
+			slowTask.GetUpstreamTaskID():   slowTask,
+			fastFirst.GetUpstreamTaskID():  fastFirst,
+			fastSecond.GetUpstreamTaskID(): fastSecond,
 		})
 	})
 
@@ -609,16 +607,16 @@ func TestUpdateVideoTasksSlowChannelDoesNotBlockOtherChannels(t *testing.T) {
 	require.Eventually(t, func() bool {
 		fetchedTaskIDs := adaptor.fetchedTaskIDs()
 		return len(fetchedTaskIDs) == 2 &&
-			fetchedTaskIDs[0] == firstID &&
-			fetchedTaskIDs[1] == secondID
+			fetchedTaskIDs[0] == fastFirst.GetUpstreamTaskID() &&
+			fetchedTaskIDs[1] == fastSecond.GetUpstreamTaskID()
 	}, 500*time.Millisecond, 10*time.Millisecond)
 
 	releaseBlockedTask()
 	require.NoError(t, <-errCh)
 	assert.ElementsMatch(t, []string{
-		slowID,
-		firstID,
-		secondID,
+		slowTask.GetUpstreamTaskID(),
+		fastFirst.GetUpstreamTaskID(),
+		fastSecond.GetUpstreamTaskID(),
 	}, adaptor.fetchedTaskIDs())
 }
 

@@ -110,8 +110,7 @@ func InitEnv() {
 
 	// Initialize variables with GetEnvOrDefault
 	SyncFrequency = GetEnvOrDefault("SYNC_FREQUENCY", 60)
-	BatchUpdateEnabled = os.Getenv("BATCH_UPDATE_ENABLED") == "true"
-	BatchUpdateInterval = max(1, GetEnvOrDefault("BATCH_UPDATE_INTERVAL", 5))
+	BatchUpdateInterval = GetEnvOrDefault("BATCH_UPDATE_INTERVAL", 5)
 	RelayTimeout = GetEnvOrDefault("RELAY_TIMEOUT", 0)
 	RelayIdleConnTimeout = GetEnvOrDefault("RELAY_IDLE_CONN_TIMEOUT", 90)
 	RelayHTTP2PingIdleTimeout = GetEnvOrDefault("RELAY_HTTP2_PING_IDLE_TIMEOUT", 0)
@@ -144,6 +143,9 @@ func InitEnv() {
 	SearchRateLimitEnable = GetEnvOrDefaultBool("SEARCH_RATE_LIMIT_ENABLE", true)
 	SearchRateLimitNum = GetEnvOrDefault("SEARCH_RATE_LIMIT", 10)
 	SearchRateLimitDuration = int64(GetEnvOrDefault("SEARCH_RATE_LIMIT_DURATION", 60))
+
+	AssetUploadRateLimitNum = GetEnvOrDefault("ASSET_UPLOAD_RATE_LIMIT", 60)
+	AssetUploadRateLimitDuration = int64(GetEnvOrDefault("ASSET_UPLOAD_RATE_LIMIT_DURATION", 60))
 	initConstantEnv()
 }
 

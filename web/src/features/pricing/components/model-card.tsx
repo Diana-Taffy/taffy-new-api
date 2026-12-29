@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Sparkles } from 'lucide-react'
 import { memo, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -27,7 +27,7 @@ import { getLobeIcon } from '@/lib/lobe-icon'
 import { cn } from '@/lib/utils'
 import { useSystemConfigStore } from '@/stores/system-config-store'
 
-import { DEFAULT_TOKEN_UNIT, FILTER_ALL } from '../constants'
+import { DEFAULT_TOKEN_UNIT } from '../constants'
 import { useBillingTime } from '../hooks/use-billing-time'
 import {
   getCardExamplePrice,
@@ -41,9 +41,12 @@ import { isTokenBasedModel } from '../lib/model-helpers'
 import { withBasePricing } from '../lib/plugin-pricing'
 import { formatPrice, formatRequestPrice } from '../lib/price'
 import { taskPriceLabel, taskUsageUnitLabel } from '../lib/task-price-display'
+import { getCardTaskTierBreakdown } from '../lib/task-tier-breakdown'
 import type { PricingModel, PriceType, TokenUnit } from '../types'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
 import { ModelPerfBadge, type ModelPerfBadgeData } from './model-perf-badge'
+import { TaskTierPriceList } from './task-tier-price-list'
+import { VideoLimitBadges } from './video-limit-badges'
 
 export interface ModelCardProps {
   model: PricingModel
@@ -63,10 +66,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   const usdExchangeRate = props.usdExchangeRate ?? 1
   const showRechargePrice = props.showRechargePrice ?? false
   // Prices summarise the model-level price when ordinary requests pay it.
-  const model = useMemo(
-    () => withBasePricing(props.model, props.selectedGroup),
-    [props.model, props.selectedGroup]
-  )
+  const model = useMemo(() => withBasePricing(props.model), [props.model])
   const isTokenBased = isTokenBasedModel(model)
   const tokenUnitLabel = tokenUnit === 'K' ? '1K' : '1M'
   const tags = parseTags(props.model.tags)
@@ -85,8 +85,6 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
       showRechargePrice,
       priceRate,
       usdExchangeRate,
-      useProviderGroups:
-        !props.selectedGroup || props.selectedGroup === FILTER_ALL,
       groupRatioMultiplier: getDynamicDisplayGroupRatio(
         model,
         props.selectedGroup
@@ -114,8 +112,21 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [model, dynamicPriceOptions, currency]
   )
+  const cardTaskTierBreakdown = useMemo(
+    () => getCardTaskTierBreakdown(model),
+    [model]
+  )
   let priceSummary: ReactNode
-  if (dynamicSummary) {
+  if (
+    cardTaskTierBreakdown &&
+    dynamicSummary &&
+    !dynamicSummary.isSpecialExpression &&
+    !dynamicSummary.providerCount
+  ) {
+    priceSummary = (
+      <TaskTierPriceList model={model} options={dynamicPriceOptions} />
+    )
+  } else if (dynamicSummary) {
     const cacheReadEntries = dynamicSummary.secondaryEntries.filter(
       (entry) => entry.field === 'cacheReadPrice' && entry.unit === 'token'
     )
@@ -223,9 +234,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
   } else if (isUnconfiguredTaskUsage) {
     priceSummary = (
       <span className='text-muted-foreground col-span-full'>
-        {model.price_unavailable
-          ? t('No available price')
-          : t('Usage-based billing · price not configured')}
+        {t('Usage-based billing · price not configured')}
       </span>
     )
   } else if (isTokenBased) {
@@ -276,12 +285,31 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
     )
   }
 
+  const isPinned = props.model.pinned === true
+
   return (
-    <Card className='hover:ring-foreground/20 h-full min-w-0 gap-3 transition-colors'>
+    <Card
+      data-pinned-model={isPinned ? 'true' : undefined}
+      className={cn(
+        'hover:ring-foreground/20 h-full min-w-0 gap-3 transition-colors',
+        isPinned &&
+          'relative overflow-visible border-amber-400/70 bg-amber-500/[0.04] shadow-[0_0_22px_-4px_rgba(245,158,11,0.40)] hover:ring-amber-400/45 dark:border-amber-400/60 dark:bg-amber-400/[0.06] dark:shadow-[0_0_24px_-4px_rgba(251,191,36,0.45)]'
+      )}
+    >
+      {isPinned && (
+        <span
+          aria-hidden='true'
+          data-pinned-model-gold-border='true'
+          className='pinned-group-gold-border pointer-events-none absolute -inset-px'
+        />
+      )}
       <CardHeader className='flex flex-row items-start gap-3'>
         <div
           aria-hidden
-          className='bg-muted/50 flex size-10 shrink-0 items-center justify-center rounded-lg'
+          className={cn(
+            'bg-muted/50 flex size-10 shrink-0 items-center justify-center rounded-lg',
+            isPinned && 'ring-1 ring-amber-400/40 bg-amber-500/10'
+          )}
         >
           {modelIcon || (
             <span className='text-muted-foreground text-sm font-bold'>
@@ -290,12 +318,23 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           )}
         </div>
         <div className='min-w-0 flex-1'>
-          <h3
-            className='line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]'
-            title={props.model.model_name}
-          >
-            {props.model.model_name}
-          </h3>
+          <div className='flex flex-wrap items-center gap-1.5'>
+            <h3
+              className={cn(
+                'line-clamp-2 font-mono text-[15px] leading-snug font-semibold [overflow-wrap:anywhere]',
+                isPinned && 'text-amber-950 dark:text-amber-100'
+              )}
+              title={props.model.model_name}
+            >
+              {props.model.model_name}
+            </h3>
+            {isPinned && (
+              <span className='inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/60 bg-amber-500/18 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-amber-700 dark:border-amber-300/45 dark:bg-amber-400/18 dark:text-amber-200'>
+                <Sparkles className='size-2.5' aria-hidden='true' />
+                {t('Recommended')}
+              </span>
+            )}
+          </div>
           {props.model.vendor_name && (
             <p
               className='text-muted-foreground mt-1 truncate text-xs'
@@ -317,6 +356,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           <p className='text-muted-foreground line-clamp-2 text-[13px] leading-5 break-words'>
             {props.model.description || t('No description available.')}
           </p>
+          <VideoLimitBadges model={props.model} />
           {tags.length > 0 && (
             <div
               role='group'
@@ -340,7 +380,7 @@ export const ModelCard = memo(function ModelCard(props: ModelCardProps) {
           aria-label={t('Pricing')}
           className='mt-auto flex min-w-0 flex-col gap-1.5'
         >
-          <ModelBillingModeBadge model={model} appearance='caption' />
+          <ModelBillingModeBadge model={props.model} appearance='caption' />
           {dynamicSummary?.providerCount && (
             <span className='text-muted-foreground text-xs break-words'>
               {t('{{count}} providers', {

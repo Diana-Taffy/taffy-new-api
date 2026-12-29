@@ -269,7 +269,7 @@ func TestCleanupAuthArtifactsRemovesOnlyExpiredRecords(t *testing.T) {
 	}).Error)
 	require.NoError(t, model.DB.Create(&model.AuthFlow{
 		TokenHash: "expired-flow", Purpose: model.AuthFlowPurposeTwoFALogin,
-		ExpiresAt: now.Add(-(model.AuthFlowDefaultCleanupRetention + time.Hour)),
+		ExpiresAt: oldExpiry,
 	}).Error)
 	require.NoError(t, model.DB.Create(&model.AuthFlow{
 		TokenHash: "recent-flow", Purpose: model.AuthFlowPurposeTwoFALogin,

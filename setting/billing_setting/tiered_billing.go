@@ -7,8 +7,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/samber/lo"
@@ -301,9 +304,16 @@ func taskUsageSmokeVectors(schema map[string]jsplugin.UsageFieldSchema) []map[st
 			dimensions = append(dimensions, usageSmokeDimension{name: name, values: []any{false, true}})
 			continue
 		}
+		limit := relaycommon.MaxTaskDurationSeconds
+		if field.Unit == "count" {
+			limit = dto.MaxImageN
+		}
+		if field.Unit == "token" || field.Unit == "credit" {
+			limit = common.MaxQuota
+		}
 		dimensions = append(dimensions, usageSmokeDimension{
 			name:   name,
-			values: []any{float64(0), float64(1), float64(field.NumberLimit())},
+			values: []any{float64(0), float64(1), float64(limit)},
 		})
 	}
 

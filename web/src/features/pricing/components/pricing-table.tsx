@@ -26,6 +26,7 @@ import {
   DataTableView,
   useDataTable,
 } from '@/components/data-table'
+import { cn } from '@/lib/utils'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
 import type { PricingModel, TokenUnit } from '../types'
@@ -103,7 +104,11 @@ export function PricingTable(props: PricingTableProps) {
           <DataTableRow
             key={row.id}
             row={row}
-            className='hover:bg-muted/30 cursor-pointer transition-colors'
+            className={cn(
+              'hover:bg-muted/30 cursor-pointer transition-colors',
+              row.original.pinned &&
+                'bg-amber-500/[0.05] hover:bg-amber-500/[0.10]'
+            )}
             onClick={() => handleRowClick(row.original)}
           />
         )}

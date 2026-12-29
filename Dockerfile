@@ -1,10 +1,17 @@
-FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS builder
+FROM oven/bun:1.4.4 AS builder
+
+# The embedded infinite-canvas app is built from a sibling checkout that is outside this
+# build context, so it must be staged before the image build:
+#   make build-canvas && docker build -t new-api .
+# Its output lands in web/public/canvas-app and is copied into web/dist by the console
+# build below, which is the only directory the Go binary embeds.
+ARG REQUIRE_CANVAS_APP=true
 
 WORKDIR /build/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
 COPY ./web ./
-COPY ./pkg/billingexpr/holiday-cn.json /build/pkg/billingexpr/holiday-cn.json
+RUN if [ "$REQUIRE_CANVAS_APP" = "true" ]; then test -f public/canvas-app/index.html || { echo "web/public/canvas-app is missing: run 'make build-canvas' before docker build" >&2; exit 1; }; fi
 COPY ./VERSION /build/VERSION
 RUN DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$(cat /build/VERSION) bun run build
 
@@ -31,7 +38,7 @@ COPY . .
 COPY --from=builder /build/web/dist ./web/dist
 RUN go build -pgo="$(go list -m -f '{{.Dir}}' github.com/MoeForge/moejs)/default.pgo" -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api
 
-FROM debian:bookworm-slim@sha256:f06537653ac770703bc45b4b113475bd402f451e85223f0f2837acbf89ab020a
+FROM debian:bookworm-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates tzdata libasan8 wget \

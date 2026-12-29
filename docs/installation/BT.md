@@ -60,7 +60,6 @@ services:
     image: calciumion/new-api:latest
     container_name: new-api
     restart: always
-    stop_grace_period: 3m
     ports:
       - "3000:3000"
     volumes:
@@ -125,14 +124,12 @@ volumes:
 
 ### Q4：如何更新版本？
 
-拉取镜像不会更新本地 Compose 配置。已有部署请先在 `docker-compose.yml` 的 `new-api` 服务下补上 `stop_grace_period: 3m`，与 `restart` 同级。首次重建时用 `--timeout 180` 给旧容器也预留 3 分钟，以便服务完成正在处理的请求并将剩余的批量更新写入数据库。
-
 ```bash
 # 拉取最新镜像
 docker pull calciumion/new-api:latest
 
-# 重建 new-api 容器
-docker-compose up -d --timeout 180 new-api
+# 重启容器
+docker-compose down && docker-compose up -d
 ```
 
 ***

@@ -138,9 +138,8 @@ export async function deleteUser(
   id: number,
   proofToken: string
 ): Promise<ApiResponse> {
-  const res = await api.post(
-    `/api/user/${id}/delete`,
-    undefined,
+  const res = await api.delete(
+    `/api/user/${id}/`,
     securityProofConfig(proofToken)
   )
   return res.data
@@ -164,6 +163,22 @@ export async function manageUser(
 }
 
 /**
+ * Rebind the inviter of a user. `inviter_id: 0` unbinds; the console sends an
+ * invitation code when the operator typed one instead of a numeric id.
+ */
+export async function rebindUserInviter(
+  id: number,
+  target: { inviter_id?: number; inviter_aff_code?: string }
+): Promise<ApiResponse<{ inviter_id: number; old_inviter_id: number }>> {
+  const res = await api.post('/api/user/manage', {
+    id,
+    action: 'rebind_inviter',
+    ...target,
+  })
+  return res.data
+}
+
+/**
  * Adjust user quota atomically (add/subtract/override)
  */
 export async function adjustUserQuota(
@@ -180,9 +195,8 @@ export async function resetUserPasskey(
   id: number,
   proofToken: string
 ): Promise<ApiResponse> {
-  const res = await api.post(
+  const res = await api.delete(
     `/api/user/${id}/reset_passkey`,
-    undefined,
     securityProofConfig(proofToken)
   )
   return res.data
@@ -196,9 +210,8 @@ export async function resetUserTwoFA(
   id: number,
   proofToken: string
 ): Promise<ApiResponse> {
-  const res = await api.post(
-    `/api/user/${id}/2fa/disable`,
-    undefined,
+  const res = await api.delete(
+    `/api/user/${id}/2fa`,
     securityProofConfig(proofToken)
   )
   return res.data
@@ -248,9 +261,8 @@ export async function adminClearUserBinding(
   bindingType: string,
   proofToken: string
 ): Promise<ApiResponse> {
-  const res = await api.post(
-    `/api/user/${userId}/bindings/${bindingType}/clear`,
-    undefined,
+  const res = await api.delete(
+    `/api/user/${userId}/bindings/${bindingType}`,
     securityProofConfig(proofToken)
   )
   return res.data
@@ -265,9 +277,8 @@ export async function adminUnbindCustomOAuth(
   providerId: number,
   proofToken: string
 ): Promise<ApiResponse> {
-  const res = await api.post(
-    `/api/user/${userId}/oauth/bindings/${providerId}/unbind`,
-    undefined,
+  const res = await api.delete(
+    `/api/user/${userId}/oauth/bindings/${providerId}`,
     securityProofConfig(proofToken)
   )
   return res.data

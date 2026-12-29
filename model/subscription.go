@@ -143,6 +143,11 @@ func InvalidateSubscriptionPlanCache(planId int) {
 	_, _ = cache.DeleteMany([]string{subscriptionPlanCacheKey(planId)})
 	infoCache := getSubscriptionPlanInfoCache()
 	_ = infoCache.Purge()
+	// A plan edit changes the allowance of every buyer of the plan (the quota is
+	// resolved by joining the plan, see docs/system_design.md D5).
+	if err := PurgeUserConcurrencyQuotaCache(); err != nil {
+		common.SysError(common.LogText("concurrency limit cache purge failed err=%v", err))
+	}
 	BumpSyncTopic(SyncTopicSubscriptionPlans)
 }
 
@@ -184,6 +189,9 @@ type SubscriptionPlan struct {
 
 	// Max purchases per user (0 = unlimited)
 	MaxPurchasePerUser int `json:"max_purchase_per_user" gorm:"type:int;default:0"`
+
+	// Max concurrent inference slots this plan grants (0 = not a concurrency plan)
+	MaxConcurrency int `json:"max_concurrency" gorm:"type:int;not null;default:0"`
 
 	// Upgrade user group after purchase (empty = no change)
 	UpgradeGroup string `json:"upgrade_group" gorm:"type:varchar(64);default:''"`
@@ -252,25 +260,14 @@ func (o *SubscriptionOrder) Update() error {
 }
 
 func GetSubscriptionOrderByTradeNo(tradeNo string) *SubscriptionOrder {
-	order, _ := FindSubscriptionOrderByTradeNo(tradeNo)
-	return order
-}
-
-// FindSubscriptionOrderByTradeNo returns (nil, nil) for a missing order and
-// preserves database errors so webhook callers can request redelivery.
-func FindSubscriptionOrderByTradeNo(tradeNo string) (*SubscriptionOrder, error) {
 	if tradeNo == "" {
-		return nil, nil
+		return nil
 	}
 	var order SubscriptionOrder
-	err := DB.Where("trade_no = ?", tradeNo).First(&order).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
+	if err := DB.Where("trade_no = ?", tradeNo).First(&order).Error; err != nil {
+		return nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return &order, nil
+	return &order
 }
 
 // User subscription instance
@@ -505,6 +502,28 @@ func downgradeUserGroupForSubscriptionTx(tx *gorm.DB, sub *UserSubscription, now
 	return target, nil
 }
 
+// countUserPurchasesForPlanTx resolves the number of purchases a user already
+// holds of one plan, which MaxPurchasePerUser is compared against.
+//
+// Concurrency plans (a day pass, or an add-on pack that only stacks slots) are
+// counted by their currently valid instances: an expired pass must not block a
+// new purchase, because it consumes no slot anymore. Plans without a
+// concurrency allowance keep the historical cumulative semantics.
+func countUserPurchasesForPlanTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, now int64) (int64, error) {
+	if tx == nil || plan == nil {
+		return 0, errors.New("invalid plan")
+	}
+	query := tx.Model(&UserSubscription{}).Where("user_id = ? AND plan_id = ?", userId, plan.Id)
+	if plan.MaxConcurrency >= 1 {
+		query = query.Where("status = ? AND end_time > ?", "active", now)
+	}
+	var count int64
+	if err := query.Count(&count).Error; err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
 func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *SubscriptionPlan, source string) (*UserSubscription, error) {
 	if tx == nil {
 		return nil, errors.New("tx is nil")
@@ -516,10 +535,8 @@ func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 		return nil, errors.New("invalid user id")
 	}
 	if plan.MaxPurchasePerUser > 0 {
-		var count int64
-		if err := tx.Model(&UserSubscription{}).
-			Where("user_id = ? AND plan_id = ?", userId, plan.Id).
-			Count(&count).Error; err != nil {
+		count, err := countUserPurchasesForPlanTx(tx, userId, plan, GetDBTimestamp())
+		if err != nil {
 			return nil, err
 		}
 		if count >= int64(plan.MaxPurchasePerUser) {
@@ -606,10 +623,7 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 	err := DB.Transaction(func(tx *gorm.DB) error {
 		var order SubscriptionOrder
 		if err := lockForUpdate(tx).Where(refCol+" = ?", tradeNo).First(&order).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrSubscriptionOrderNotFound
-			}
-			return err
+			return ErrSubscriptionOrderNotFound
 		}
 		if expectedPaymentProvider != "" && order.PaymentProvider != expectedPaymentProvider {
 			return ErrPaymentMethodMismatch
@@ -663,6 +677,7 @@ func CompleteSubscriptionOrder(tradeNo string, providerPayload string, expectedP
 	if err != nil {
 		return err
 	}
+	InvalidateUserConcurrencyQuota(logUserId)
 	if upgradeGroup != "" && logUserId > 0 {
 		refreshSubscriptionUserGroupCache(logUserId, common.LogText("subscription payment completion"))
 	}
@@ -762,6 +777,7 @@ func AdminBindSubscription(userId int, planId int, sourceNote string) (*common.M
 	if err != nil {
 		return nil, err
 	}
+	InvalidateUserConcurrencyQuota(userId)
 	if groupChanged {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription creation"))
 		return common.NewMessage("User group will be upgraded to {{group}}", map[string]any{"group": plan.UpgradeGroup}), nil
@@ -866,6 +882,7 @@ func PurchaseSubscriptionWithBalance(userId int, planId int) error {
 			common.SysLog(common.LogText("failed to decrease user quota cache after subscription balance purchase: %s", err.Error()))
 		}
 	}
+	InvalidateUserConcurrencyQuota(userId)
 	if upgradeGroup != "" {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("subscription balance purchase"))
 	}
@@ -907,6 +924,72 @@ func HasActiveUserSubscription(userId int) (bool, error) {
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// PlanCoversGroup reports whether a subscription that granted upgradeGroup can
+// pay for a request routed to usingGroup.
+//
+// upgradeGroup is meant to be the snapshot stored on user_subscriptions (the
+// group the card actually granted at purchase time), not the plan's current
+// value, so a later plan re-scope never moves an existing card out of the group
+// its owner is still in.
+//
+// Semantics (confirmed product behaviour for day passes):
+//   - a subscription without an upgrade group covers every group (legacy behaviour);
+//   - a subscription bound to a group only covers that very group;
+//   - an empty usingGroup is treated as "unknown" and falls back to the legacy
+//     "covers everything" behaviour so callers never lose subscription billing
+//     because the routing layer did not fill the field in.
+func PlanCoversGroup(upgradeGroup, usingGroup string) bool {
+	planGroup := strings.TrimSpace(upgradeGroup)
+	requestGroup := strings.TrimSpace(usingGroup)
+	if planGroup == "" || requestGroup == "" {
+		return true
+	}
+	return planGroup == requestGroup
+}
+
+// HasActiveUserSubscriptionForGroup reports whether the user holds an active
+// subscription that can pay for a request routed to usingGroup.
+//
+// The allowance is resolved from the upgrade_group snapshot stored on the
+// subscription itself, not from the plan's current value: the snapshot is
+// written at purchase time together with users.group, so it is the group the
+// subscription actually granted. Renaming or re-scoping a plan later must not
+// silently move an existing card out of the group its owner is still in.
+// An empty usingGroup degrades to the plain "has any active subscription" check.
+//
+// The group match is resolved in Go with PlanCoversGroup rather than in SQL: a
+// SQL equality follows the column collation (case insensitive under MySQL's
+// default collation) while PlanCoversGroup is case sensitive, so a SQL
+// pre-filter could report "covered" for a card that the pre-consume step then
+// refuses, leaving the caller with hasSub=true but no usable subscription.
+func HasActiveUserSubscriptionForGroup(userId int, usingGroup string) (bool, error) {
+	if userId <= 0 {
+		return false, errors.New("invalid userId")
+	}
+	requestGroup := strings.TrimSpace(usingGroup)
+	if requestGroup == "" {
+		return HasActiveUserSubscription(userId)
+	}
+	now := common.GetTimestamp()
+	// upgrade_group is NULL on rows created before the column existed, so it is
+	// COALESCEd: Pluck into []string rejects a NULL with "converting NULL to
+	// string is unsupported" (measured on sqlite; MySQL errors the same way).
+	var upgradeGroups []string
+	if err := DB.Model(&UserSubscription{}).
+		Where("user_id = ? AND status = ? AND end_time > ?", userId, "active", now).
+		Pluck("COALESCE(upgrade_group, '')", &upgradeGroups).Error; err != nil {
+		return false, err
+	}
+	for _, upgradeGroup := range upgradeGroups {
+		// A blank snapshot covers every group, which keeps the legacy behaviour
+		// of subscriptions that never granted a group.
+		if PlanCoversGroup(upgradeGroup, requestGroup) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // UserActiveSubscriptionsAllowWalletOverflow returns whether wallet balance may be used
@@ -992,6 +1075,7 @@ func AdminInvalidateUserSubscription(userSubscriptionId int) (*common.Message, e
 	if err != nil {
 		return nil, err
 	}
+	InvalidateUserConcurrencyQuota(userId)
 	if cacheGroup != "" && userId > 0 {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription update"))
 	}
@@ -1033,6 +1117,7 @@ func AdminDeleteUserSubscription(userSubscriptionId int) (*common.Message, error
 	if err != nil {
 		return nil, err
 	}
+	InvalidateUserConcurrencyQuota(userId)
 	if cacheGroup != "" && userId > 0 {
 		refreshSubscriptionUserGroupCache(userId, common.LogText("admin subscription deletion"))
 	}
@@ -1260,6 +1345,9 @@ func ExpireDueSubscriptions(limit int) (int, error) {
 		if err != nil {
 			return expiredCount, err
 		}
+		// Expiry may drop the user's last concurrency plan, so the allowance has
+		// to be re-read on the next request.
+		InvalidateUserConcurrencyQuota(userId)
 		if cacheGroup != "" {
 			refreshSubscriptionUserGroupCache(userId, common.LogText("subscription expiration"))
 		}
@@ -1327,8 +1415,12 @@ func maybeResetUserSubscriptionWithPlanTx(tx *gorm.DB, sub *UserSubscription, pl
 	return tx.Save(sub).Error
 }
 
-// PreConsumeUserSubscription pre-consumes from any active subscription total quota.
-func PreConsumeUserSubscription(requestId string, userId int, modelName string, quotaType int, amount int64) (*SubscriptionPreConsumeResult, error) {
+// PreConsumeUserSubscription pre-consumes from an active subscription total quota.
+//
+// usingGroup restricts the candidates to subscriptions whose upgrade_group
+// snapshot covers the group the request is routed to (see PlanCoversGroup);
+// passing an empty group keeps the legacy "any active subscription" behaviour.
+func PreConsumeUserSubscription(requestId string, userId int, modelName string, quotaType int, amount int64, usingGroup string) (*SubscriptionPreConsumeResult, error) {
 	if userId <= 0 {
 		return nil, errors.New("invalid userId")
 	}
@@ -1374,8 +1466,17 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 		if len(subs) == 0 {
 			return errors.New("no active subscription")
 		}
+		groupMatched := false
 		for _, candidate := range subs {
 			sub := candidate
+			// A day pass (upgrade_group snapshot) only pays for its own group;
+			// other groups must fall back to the wallet, handled by the caller.
+			// The snapshot is used instead of the plan value on purpose: it is
+			// the group the card actually granted at purchase time.
+			if !PlanCoversGroup(sub.UpgradeGroup, usingGroup) {
+				continue
+			}
+			groupMatched = true
 			plan, err := getSubscriptionPlanByIdTx(tx, sub.PlanId)
 			if err != nil {
 				return err
@@ -1423,6 +1524,11 @@ func PreConsumeUserSubscription(requestId string, userId int, modelName string, 
 			returnValue.AmountUsedAfter = sub.AmountUsed
 			return nil
 		}
+		if !groupMatched {
+			// No subscription is eligible for this group; callers fall back to
+			// the wallet on this error.
+			return errors.New("no active subscription for group")
+		}
 		return fmt.Errorf("subscription quota insufficient, need=%d", amount)
 	})
 	if err != nil {
@@ -1445,15 +1551,12 @@ func RefundSubscriptionPreConsume(requestId string) error {
 		if record.Status == "refunded" {
 			return nil
 		}
-		// The usage change and refund marker must commit together. A second
-		// transaction would also wait on our own SQLite write lock.
-		if record.PreConsumed > 0 {
-			if record.UserSubscriptionId <= 0 {
-				return errors.New("invalid userSubscriptionId")
-			}
-			if err := postConsumeUserSubscriptionDeltaTx(tx, record.UserSubscriptionId, -record.PreConsumed); err != nil {
-				return err
-			}
+		if record.PreConsumed <= 0 {
+			record.Status = "refunded"
+			return tx.Save(&record).Error
+		}
+		if err := PostConsumeUserSubscriptionDelta(record.UserSubscriptionId, -record.PreConsumed); err != nil {
+			return err
 		}
 		record.Status = "refunded"
 		return tx.Save(&record).Error
@@ -1544,34 +1647,26 @@ func GetSubscriptionPlanInfoByUserSubscriptionId(userSubscriptionId int) (*Subsc
 
 // Update subscription used amount by delta (positive consume more, negative refund).
 func PostConsumeUserSubscriptionDelta(userSubscriptionId int, delta int64) error {
-	return PostConsumeSubscriptionQuota(userSubscriptionId, delta, nil)
-}
-
-// PostConsumeSubscriptionQuota keeps the strict allowance check used for
-// reservations and realtime usage, including when a token is charged.
-func PostConsumeSubscriptionQuota(userSubscriptionId int, delta int64, token *SettlementToken) error {
 	if userSubscriptionId <= 0 {
 		return errors.New("invalid userSubscriptionId")
 	}
 	if delta == 0 {
 		return nil
 	}
-	return settleQuota(delta, token, 0, func(tx *gorm.DB) error {
-		return postConsumeUserSubscriptionDeltaTx(tx, userSubscriptionId, delta)
+	return DB.Transaction(func(tx *gorm.DB) error {
+		var sub UserSubscription
+		if err := lockForUpdate(tx).
+			Where("id = ?", userSubscriptionId).
+			First(&sub).Error; err != nil {
+			return err
+		}
+		newUsed := max(sub.AmountUsed+delta, 0)
+		if sub.AmountTotal > 0 && newUsed > sub.AmountTotal {
+			return fmt.Errorf("subscription used exceeds total, used=%d total=%d", newUsed, sub.AmountTotal)
+		}
+		sub.AmountUsed = newUsed
+		return tx.Save(&sub).Error
 	})
-}
-
-func postConsumeUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, delta int64) error {
-	var sub UserSubscription
-	if err := lockForUpdate(tx).Where("id = ?", userSubscriptionId).First(&sub).Error; err != nil {
-		return err
-	}
-	newUsed := max(sub.AmountUsed+delta, 0)
-	if sub.AmountTotal > 0 && newUsed > sub.AmountTotal {
-		return fmt.Errorf("subscription used exceeds total, used=%d total=%d", newUsed, sub.AmountTotal)
-	}
-	sub.AmountUsed = newUsed
-	return tx.Save(&sub).Error
 }
 
 // SettleUserSubscriptionDelta applies a post-request settlement delta and
@@ -1581,19 +1676,13 @@ func postConsumeUserSubscriptionDeltaTx(tx *gorm.DB, userSubscriptionId int, del
 // to AmountTotal and logs the uncovered part so subsequent requests do not keep
 // passing small pre-consumes on an unexhausted plan.
 func SettleUserSubscriptionDelta(userSubscriptionId int, delta int64) (applied int64, err error) {
-	return SettleSubscriptionQuota(userSubscriptionId, delta, nil)
-}
-
-// SettleSubscriptionQuota caps the plan charge but accounts for the full
-// request on the token, in the same transaction.
-func SettleSubscriptionQuota(userSubscriptionId int, delta int64, token *SettlementToken) (applied int64, err error) {
 	if userSubscriptionId <= 0 {
 		return 0, errors.New("invalid userSubscriptionId")
 	}
 	if delta == 0 {
 		return 0, nil
 	}
-	err = settleQuota(delta, token, 0, func(tx *gorm.DB) error {
+	err = DB.Transaction(func(tx *gorm.DB) error {
 		var sub UserSubscription
 		if err := lockForUpdate(tx).
 			Where("id = ?", userSubscriptionId).

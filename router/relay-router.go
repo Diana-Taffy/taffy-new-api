@@ -64,7 +64,7 @@ func SetRelayRouter(router *gin.Engine) {
 	playgroundRouter := router.Group("/pg")
 	playgroundRouter.Use(middleware.RouteTag("relay"))
 	playgroundRouter.Use(middleware.SystemPerformanceCheck())
-	playgroundRouter.Use(middleware.UserAuth(), middleware.Distribute())
+	playgroundRouter.Use(middleware.UserAuth(), middleware.ConcurrencyGuard(), middleware.Distribute())
 	{
 		playgroundRouter.POST("/chat/completions", controller.Playground)
 	}
@@ -77,7 +77,25 @@ func SetRelayRouter(router *gin.Engine) {
 		// response.create event; each event runs the ordinary request limiter.
 		relayV1Router.GET("/responses", controller.ResponsesWebSocket)
 	}
+
+	// Canvas reference assets. Token-authenticated like the rest of /v1 because the
+	// embedded canvas only holds an `sk-` key, but deliberately in its own group: an upload
+	// goes to object storage instead of a channel, so it must not be shed by the relay
+	// performance guard, the request limiter or channel distribution.
+	canvasV1Router := router.Group("/v1")
+	canvasV1Router.Use(middleware.RouteTag("relay"))
+	canvasV1Router.Use(middleware.TokenAuth())
+	{
+		canvasV1Router.POST("/canvas/assets", middleware.AssetUploadRateLimit(), controller.UploadCanvasAsset)
+	}
+	studioV1Router := router.Group("/v1/studio", middleware.RouteTag("relay"), middleware.TokenAuth())
+	studioV1Router.POST("/assets", middleware.AssetUploadRateLimit(), controller.UploadStudioAsset)
+
 	relayV1Router.Use(middleware.ModelRequestRateLimit())
+	// Concurrency guard for the day-pass slot pool. It is mounted on the group
+	// after ModelRequestRateLimit but only after the WebSocket /v1/responses
+	// route above was registered, so that long-lived session is not counted.
+	relayV1Router.Use(middleware.ConcurrencyGuard())
 	{
 		// WebSocket 路由（统一到 Relay）
 		wsRouter := relayV1Router.Group("")
@@ -212,6 +230,7 @@ func SetRelayRouter(router *gin.Engine) {
 	relayGeminiRouter.Use(middleware.SystemPerformanceCheck())
 	relayGeminiRouter.Use(middleware.TokenAuth())
 	relayGeminiRouter.Use(middleware.ModelRequestRateLimit())
+	relayGeminiRouter.Use(middleware.ConcurrencyGuard())
 	relayGeminiRouter.Use(middleware.Distribute())
 	{
 		// Gemini API 路径格式: /v1beta/models/{model_name}:{action}
@@ -225,21 +244,24 @@ func registerMjRouterGroup(relayMjRouter *gin.RouterGroup) {
 	relayMjRouter.GET("/image/:id", relay.RelayMidjourneyImage)
 	relayMjRouter.Use(middleware.TokenAuth(), middleware.Distribute())
 	{
-		relayMjRouter.POST("/submit/action", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/shorten", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/modal", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/imagine", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/change", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/simple-change", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/describe", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/blend", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/edits", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/video", controller.RelayMidjourney)
-		//relayMjRouter.POST("/notify", controller.RelayMidjourney)
+		mjSubmit := relayMjRouter.Group("")
+		mjSubmit.Use(middleware.ConcurrencyGuard())
+		mjSubmit.POST("/submit/action", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/shorten", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/modal", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/imagine", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/change", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/simple-change", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/describe", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/blend", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/edits", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/video", controller.RelayMidjourney)
+		mjSubmit.POST("/insight-face/swap", controller.RelayMidjourney)
+		mjSubmit.POST("/submit/upload-discord-images", controller.RelayMidjourney)
+
+		// Poll and listing routes must not consume concurrency slots.
 		relayMjRouter.GET("/task/:id/fetch", controller.RelayMidjourney)
 		relayMjRouter.GET("/task/:id/image-seed", controller.RelayMidjourney)
 		relayMjRouter.POST("/task/list-by-condition", controller.RelayMidjourney)
-		relayMjRouter.POST("/insight-face/swap", controller.RelayMidjourney)
-		relayMjRouter.POST("/submit/upload-discord-images", controller.RelayMidjourney)
 	}
 }

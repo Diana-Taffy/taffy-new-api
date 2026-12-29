@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
@@ -87,6 +88,49 @@ func getTokenRequestUserGroup(c *gin.Context) (string, error) {
 		return userGroup, nil
 	}
 	return model.GetUserGroup(c.GetInt("id"), false)
+}
+
+// validateTokenGroupAssignable rejects a fixed (non-Auto) token group the token
+// owner could never use.
+//
+// The rule mirrors the two gates the token-auth middleware applies to
+// token.Group on every request: service.GetUserUsableGroups(userGroup)[group]
+// (403 auth.token_group_forbidden) followed by
+// ratio_setting.ContainsGroupRatio(group) (403 auth.token_group_deprecated).
+// Both are replayed here, in the same order and with the same messages, so a
+// token that would be refused on its first relay request is refused at
+// creation/update time instead, and the web console shows the same text either
+// way. Skipping the ratio gate would still let a dead token through: a group can
+// belong to users' usable groups while carrying no ratio.
+//
+// "" and "auto" are always accepted: an empty group means "inherit the user
+// group" and "auto" resolves its own candidate list, validated by
+// setTokenAutoGroups.
+func validateTokenGroupAssignable(c *gin.Context, tokenGroup string) bool {
+	if tokenGroup == "" || tokenGroup == "auto" {
+		return true
+	}
+	// getTokenRequestUserGroup is the same resolver setTokenAutoGroups uses: the
+	// user group from the authenticated context, with a database fallback for
+	// the auth paths that do not populate it. Production always has it set by
+	// UserAuth (c.Set("group", user.Group)).
+	userGroup, err := getTokenRequestUserGroup(c)
+	if err != nil {
+		// The owner cannot be resolved, so this request cannot be judged here.
+		// The token-auth middleware still enforces the rule on every request, so
+		// keep the previous behaviour instead of blocking a legitimate user.
+		common.SysLog(common.LogText("failed to resolve user group while validating token group: %s", err.Error()))
+		return true
+	}
+	if !service.GroupInUserUsableGroups(userGroup, tokenGroup) {
+		common.ApiErrorT(c, i18n.MsgAuthTokenGroupForbidden, map[string]any{"Group": tokenGroup})
+		return false
+	}
+	if !ratio_setting.ContainsGroupRatio(tokenGroup) {
+		common.ApiErrorT(c, i18n.MsgAuthTokenGroupDeprecated, map[string]any{"Group": tokenGroup})
+		return false
+	}
+	return true
 }
 
 func setTokenAutoGroups(c *gin.Context, token *model.Token, groups []string) bool {
@@ -338,6 +382,10 @@ func AddToken(c *gin.Context) {
 			return
 		}
 	} else {
+		// Refuse a fixed group the owner cannot use before anything is written.
+		if !validateTokenGroupAssignable(c, token.Group) {
+			return
+		}
 		token.CrossGroupRetry = false
 		_ = token.SetAutoGroups(nil)
 	}
@@ -458,6 +506,18 @@ func UpdateToken(c *gin.Context) {
 		cleanToken.AllowIps = token.AllowIps
 		if request.AllowUserQuotaQuery != nil {
 			cleanToken.AllowUserQuotaQuery = *request.AllowUserQuotaQuery
+		}
+		// The group is only writable in this branch (status_only skips it), so
+		// the permission check lives here and runs before anything is written to
+		// the database. Only an actual group change is validated: a token whose
+		// group fell out of the owner's usable groups (a day pass that expired
+		// downgrades users.group while the token keeps its old group) must stay
+		// editable in every other field. The web console echoes the stored group
+		// back on any edit, so validating it unconditionally would lock such a
+		// token out of even a rename. Leaving it untouched grants no new access,
+		// and the token-auth middleware still refuses requests made with it.
+		if token.Group != cleanToken.Group && !validateTokenGroupAssignable(c, token.Group) {
+			return
 		}
 		cleanToken.Group = token.Group
 		cleanToken.CrossGroupRetry = token.CrossGroupRetry

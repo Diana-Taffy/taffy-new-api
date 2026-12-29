@@ -17,11 +17,10 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import i18next from 'i18next'
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 
 import { handleServerError } from '@/lib/handle-server-error'
-import { createServerError } from '@/lib/server-error-message'
 
 import {
   calculateAmount,
@@ -75,11 +74,11 @@ export async function requestPaymentAmount(
   }
 
   const response = await calculator({ amount: topupAmount })
-  const amount = Number(response.data)
-  if (!isApiSuccess(response) || !Number.isFinite(amount) || amount <= 0) {
-    throw createServerError(response, i18next.t('Payment request failed'))
+  if (!isApiSuccess(response) || !response.data) {
+    return 0
   }
-  return amount
+
+  return Number.parseFloat(response.data)
 }
 
 export function usePayment() {
@@ -87,36 +86,22 @@ export function usePayment() {
   const [calculating, setCalculating] = useState(false)
   const [processing, setProcessing] = useState(false)
 
-  // Typing a new quantity or choosing another method supersedes an in-flight quote.
-  const latestQuote = useRef(0)
+  // Calculate payment amount
   const calculatePaymentAmount = useCallback(
-    async (
-      topupAmount: number,
-      paymentType: string | undefined,
-      confirm = false
-    ) => {
-      const id = ++latestQuote.current
-      if (!paymentType || topupAmount <= 0) {
-        setAmount(0)
-        setCalculating(false)
-        return 0
-      }
-      setCalculating(true)
+    async (topupAmount: number, paymentType: string) => {
       try {
-        const quote = await requestPaymentAmount(topupAmount, paymentType)
-        if (id !== latestQuote.current) return 0
-        setAmount(quote)
-        return quote
-      } catch (error) {
-        if (id === latestQuote.current) {
-          setAmount(0)
-          if (confirm) {
-            handleServerError(error, i18next.t('Payment request failed'))
-          }
-        }
+        setCalculating(true)
+        const calculatedAmount = await requestPaymentAmount(
+          topupAmount,
+          paymentType
+        )
+        setAmount(calculatedAmount)
+        return calculatedAmount
+      } catch {
+        setAmount(0)
         return 0
       } finally {
-        if (id === latestQuote.current) setCalculating(false)
+        setCalculating(false)
       }
     },
     []

@@ -53,7 +53,11 @@ function normalizeViewMode(value: unknown): ViewMode {
   return VIEW_MODES.CARD
 }
 
-export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
+export function useFilters(
+  models: PricingModel[],
+  modelOrder?: ModelOrder,
+  pinnedModels?: string[]
+) {
   const search = useSearch({ from: '/pricing/' })
   const [filterState, setFilterState] = useState<FilterState>(() => ({
     search: search.search,
@@ -158,10 +162,12 @@ export function useFilters(models: PricingModel[], modelOrder?: ModelOrder) {
       tag: tagFilter,
       sortBy,
       modelOrder,
+      pinnedModels,
     })
   }, [
     models,
     modelOrder,
+    pinnedModels,
     debouncedSearchInput,
     vendorFilter,
     groupFilter,

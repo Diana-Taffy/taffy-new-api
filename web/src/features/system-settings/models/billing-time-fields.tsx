@@ -43,25 +43,22 @@ const PROBE_LABELS = {
   weekday: 'Weekday',
   month: 'Month number',
   day: 'Day of month',
-  holiday: 'Chinese public holiday',
   p: 'Billable input tokens',
   c: 'Billable output tokens',
   len: 'Full input length',
 } as const
 
 export function BillingTimeProbeFields(props: {
-  probe: VisualComparison['probe'] | 'holiday'
+  probe: VisualComparison['probe']
   timezone: string
   includeTokens?: boolean
-  onSelectHoliday?: () => void
   invalidTimezone?: boolean
   onChange: (probe: VisualComparison['probe'], timezone: string) => void
 }) {
   const { t } = useTranslation()
-  const probes: (typeof props.probe)[] = [...TIME_FUNCS]
-  if (props.onSelectHoliday) probes.push('holiday')
+  const probes: VisualComparison['probe'][] = [...TIME_FUNCS]
   if (props.includeTokens) probes.push('len', 'p', 'c')
-  const timeProbe = TIME_FUNCS.find((probe) => probe === props.probe)
+  const isTime = (TIME_FUNCS as readonly string[]).includes(props.probe)
   const zones = COMMON_TIMEZONES.map((zone) => ({
     value: zone.value,
     label: zone.value,
@@ -77,14 +74,13 @@ export function BillingTimeProbeFields(props: {
           label: t(PROBE_LABELS[probe]),
         }))}
         value={props.probe}
-        onValueChange={(probe) => {
-          if (probe === 'holiday') props.onSelectHoliday?.()
-          else if (probe) props.onChange(probe, props.timezone || 'UTC')
-        }}
+        onValueChange={(probe) =>
+          probe && props.onChange(probe, props.timezone || 'UTC')
+        }
       >
         <SelectTrigger
           aria-label={t('Condition input')}
-          className={props.probe === 'holiday' ? 'max-w-full' : 'w-44'}
+          className='w-44'
           size='sm'
         >
           <SelectValue />
@@ -97,7 +93,7 @@ export function BillingTimeProbeFields(props: {
           ))}
         </SelectContent>
       </Select>
-      {timeProbe && (
+      {isTime && (
         <div className='w-56 max-w-full min-w-0'>
           <Combobox
             aria-label={t('Timezone')}
@@ -106,7 +102,7 @@ export function BillingTimeProbeFields(props: {
             value={props.timezone}
             allowCustomValue
             onValueChange={(timezone) =>
-              timezone !== null && props.onChange(timeProbe, timezone)
+              timezone !== null && props.onChange(props.probe, timezone)
             }
             className='w-full'
           />

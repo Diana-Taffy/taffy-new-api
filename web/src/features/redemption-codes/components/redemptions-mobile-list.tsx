@@ -127,8 +127,20 @@ export function RedemptionsMobileList(props: RedemptionsMobileListProps) {
                 <div className='truncate text-sm font-semibold'>
                   {redemption.name}
                 </div>
-                <div className='text-muted-foreground text-[11px]'>
-                  {t('Redemption Code')}
+                <div className='text-muted-foreground flex flex-wrap items-center gap-1.5 text-[11px]'>
+                  <span>{t('Redemption Code')}</span>
+                  {(redemption.max_uses_per_user ?? 0) > 0 && (
+                    <span className='inline-flex items-center rounded bg-amber-500/12 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300'>
+                      {t('Max {{count}}/user', {
+                        count: redemption.max_uses_per_user,
+                      })}
+                    </span>
+                  )}
+                  {redemption.batch_id && (
+                    <span className='font-mono text-[10px]'>
+                      {redemption.batch_id}
+                    </span>
+                  )}
                 </div>
               </div>
               {expired ? (

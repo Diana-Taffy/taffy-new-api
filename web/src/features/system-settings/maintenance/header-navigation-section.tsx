@@ -51,6 +51,8 @@ import {
 const headerNavSchema = z.object({
   home: z.boolean(),
   console: z.boolean(),
+  canvas: z.boolean(),
+  create: z.boolean(),
   pricingEnabled: z.boolean(),
   pricingRequireAuth: z.boolean(),
   rankingsEnabled: z.boolean(),
@@ -73,6 +75,11 @@ const toFormValues = (config: HeaderNavModulesConfig): HeaderNavFormValues => ({
     config.console === undefined
       ? HEADER_NAV_DEFAULT.console
       : Boolean(config.console),
+  canvas:
+    config.canvas === undefined
+      ? HEADER_NAV_DEFAULT.canvas
+      : Boolean(config.canvas),
+  create: config.create ?? HEADER_NAV_DEFAULT.create,
   pricingEnabled:
     config.pricing?.enabled === undefined
       ? HEADER_NAV_DEFAULT.pricing.enabled
@@ -119,6 +126,8 @@ export function HeaderNavigationSection({
       ...config,
       home: values.home,
       console: values.console,
+      canvas: values.canvas,
+      create: values.create,
       docs: values.docs,
       about: values.about,
       pricing: {
@@ -162,6 +171,16 @@ export function HeaderNavigationSection({
       key: 'console',
       title: t('Console'),
       description: t('User dashboard and quota controls.'),
+    },
+    {
+      key: 'canvas',
+      title: t('Infinite Canvas'),
+      description: t('Canvas workspace for generating and remixing media.'),
+    },
+    {
+      key: 'create',
+      title: t('Video Studio'),
+      description: t('Create videos from prompts and reference media.'),
     },
     {
       key: 'docs',

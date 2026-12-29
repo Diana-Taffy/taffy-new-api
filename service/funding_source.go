@@ -17,8 +17,8 @@ type FundingSource interface {
 	Source() string
 	// PreConsume 从该资金来源预扣 amount 额度
 	PreConsume(amount int) error
-	// Settle 在同一事务内调整资金来源和令牌（正数补扣，负数退还）
-	Settle(delta int, token *model.SettlementToken) error
+	// Settle 根据差额调整资金来源（正数补扣，负数退还）
+	Settle(delta int) error
 	// Refund 退还所有预扣费
 	Refund() error
 }
@@ -55,8 +55,14 @@ func (w *WalletFunding) PreConsume(amount int) error {
 	return nil
 }
 
-func (w *WalletFunding) Settle(delta int, token *model.SettlementToken) error {
-	return model.SettleWalletQuota(w.userId, delta, token)
+func (w *WalletFunding) Settle(delta int) error {
+	if delta == 0 {
+		return nil
+	}
+	if delta > 0 {
+		return model.DecreaseUserQuota(w.userId, delta, false)
+	}
+	return model.IncreaseUserQuota(w.userId, -delta, false)
 }
 
 func (w *WalletFunding) Refund() error {
@@ -76,7 +82,8 @@ type SubscriptionFunding struct {
 	requestId      string
 	userId         int
 	modelName      string
-	amount         int64 // 预扣的订阅额度（subConsume）
+	usingGroup     string // 请求实际使用的分组，用于把天卡订阅限定在 upgrade_group 内
+	amount         int64  // 预扣的订阅额度（subConsume）
 	subscriptionId int
 	preConsumed    int64
 	settledDelta   int64
@@ -91,7 +98,7 @@ func (s *SubscriptionFunding) Source() string { return BillingSourceSubscription
 
 func (s *SubscriptionFunding) PreConsume(_ int) error {
 	// amount 参数被忽略，使用内部 s.amount（已在构造时根据 preConsumedQuota 计算）
-	res, err := model.PreConsumeUserSubscription(s.requestId, s.userId, s.modelName, 0, s.amount)
+	res, err := model.PreConsumeUserSubscription(s.requestId, s.userId, s.modelName, 0, s.amount, s.usingGroup)
 	if err != nil {
 		return err
 	}
@@ -107,8 +114,12 @@ func (s *SubscriptionFunding) PreConsume(_ int) error {
 	return nil
 }
 
-func (s *SubscriptionFunding) Settle(delta int, token *model.SettlementToken) error {
-	applied, err := model.SettleSubscriptionQuota(s.subscriptionId, int64(delta), token)
+func (s *SubscriptionFunding) Settle(delta int) error {
+	if delta == 0 {
+		s.settledDelta = 0
+		return nil
+	}
+	applied, err := model.SettleUserSubscriptionDelta(s.subscriptionId, int64(delta))
 	if err != nil {
 		return err
 	}

@@ -75,6 +75,18 @@ export function SidebarModulesCard() {
           title: t('Chat'),
           description: t('Chat session management'),
         },
+        {
+          key: 'canvas',
+          title: t('Infinite Canvas'),
+          description: t(
+            'Generate and remix images, video, and text on an infinite canvas.'
+          ),
+        },
+        {
+          key: 'create',
+          title: t('Video Studio'),
+          description: t('Create videos from prompts and reference media.'),
+        },
       ],
     },
     {
@@ -281,6 +293,7 @@ export function SidebarModulesCard() {
                       </p>
                     </div>
                     <Switch
+                      aria-label={mod.title}
                       checked={config[section.key]?.[mod.key] !== false}
                       onCheckedChange={(v) =>
                         toggleModule(section.key, mod.key, v)

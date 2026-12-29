@@ -18,7 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   ChevronDown,
+  Pin,
   Search,
   X,
   Info,
@@ -100,6 +103,7 @@ type GroupRatioVisualEditorProps = {
   userUsableGroups: string
   groupGroupRatio: string
   autoGroups: string
+  pinnedGroups?: string
   maxTokenAutoGroupsField: ReactNode
   groupSpecialUsableGroup: string
   onChange: (field: string, value: string) => void
@@ -275,6 +279,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
   userUsableGroups,
   groupGroupRatio,
   autoGroups,
+  pinnedGroups = '[]',
   maxTokenAutoGroupsField,
   groupSpecialUsableGroup,
   onChange,
@@ -370,6 +375,7 @@ export const GroupRatioVisualEditor = memo(function GroupRatioVisualEditor({
           groupRatio={groupRatio}
           userUsableGroups={userUsableGroups}
           topupGroupRatio={topupGroupRatio}
+          pinnedGroups={pinnedGroups}
           onChange={onChange}
           onShowDetail={setDetailGroup}
         />
@@ -475,6 +481,7 @@ type GroupPricingTableProps = {
   groupRatio: string
   userUsableGroups: string
   topupGroupRatio: string
+  pinnedGroups: string
   onChange: (field: string, value: string) => void
   onShowDetail: (name: string) => void
 }
@@ -483,6 +490,7 @@ function GroupPricingTable({
   groupRatio,
   userUsableGroups,
   topupGroupRatio,
+  pinnedGroups,
   onChange,
   onShowDetail,
 }: GroupPricingTableProps) {
@@ -490,6 +498,48 @@ function GroupPricingTable({
   const [search, setSearch] = useState('')
   const [rows, setRows] = useState<GroupPricingRow[]>(() =>
     buildGroupPricingRows(groupRatio, userUsableGroups, topupGroupRatio)
+  )
+
+  const pinnedList = useMemo(() => {
+    const parsed = safeJsonParse<string[]>(pinnedGroups, {
+      fallback: [],
+      silent: true,
+    })
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string' && item.trim() !== '')
+      : []
+  }, [pinnedGroups])
+
+  const emitPinnedList = useCallback(
+    (nextList: string[]) => {
+      onChange('PinnedGroups', JSON.stringify(nextList, null, 2))
+    },
+    [onChange]
+  )
+
+  const togglePin = useCallback(
+    (name: string) => {
+      const trimmed = name.trim()
+      if (!trimmed) return
+      if (pinnedList.includes(trimmed)) {
+        emitPinnedList(pinnedList.filter((item) => item !== trimmed))
+      } else {
+        emitPinnedList([...pinnedList, trimmed])
+      }
+    },
+    [emitPinnedList, pinnedList]
+  )
+
+  const movePinned = useCallback(
+    (index: number, delta: -1 | 1) => {
+      const target = index + delta
+      if (target < 0 || target >= pinnedList.length) return
+      const next = [...pinnedList]
+      const [moved] = next.splice(index, 1)
+      next.splice(target, 0, moved)
+      emitPinnedList(next)
+    },
+    [emitPinnedList, pinnedList]
   )
 
   useEffect(() => {
@@ -527,11 +577,26 @@ function GroupPricingTable({
       field: Exclude<keyof GroupPricingRow, '_id'>,
       value: string | number | boolean
     ) => {
+      const currentRow = rows.find((row) => row._id === id)
       emitRows(
         rows.map((row) => (row._id === id ? { ...row, [field]: value } : row))
       )
+      if (!currentRow) return
+      const oldName = currentRow.name.trim()
+      if (field === 'selectable' && value === false && pinnedList.includes(oldName)) {
+        emitPinnedList(pinnedList.filter((item) => item !== oldName))
+      } else if (field === 'name' && typeof value === 'string') {
+        const nextName = value.trim()
+        if (oldName && oldName !== nextName && pinnedList.includes(oldName)) {
+          emitPinnedList(
+            nextName
+              ? pinnedList.map((item) => (item === oldName ? nextName : item))
+              : pinnedList.filter((item) => item !== oldName)
+          )
+        }
+      }
     },
-    [emitRows, rows]
+    [emitPinnedList, emitRows, pinnedList, rows]
   )
 
   const addRow = useCallback(() => {
@@ -558,9 +623,14 @@ function GroupPricingTable({
 
   const removeRow = useCallback(
     (id: string) => {
+      const targetRow = rows.find((row) => row._id === id)
       emitRows(rows.filter((row) => row._id !== id))
+      const removedName = targetRow?.name.trim()
+      if (removedName && pinnedList.includes(removedName)) {
+        emitPinnedList(pinnedList.filter((item) => item !== removedName))
+      }
     },
-    [emitRows, rows]
+    [emitPinnedList, emitRows, pinnedList, rows]
   )
 
   const duplicateNames = useMemo(() => {
@@ -625,8 +695,69 @@ function GroupPricingTable({
               </InputGroupAddon>
             )}
           </InputGroup>
+          {pinnedList.length > 0 && (
+            <div className='rounded-lg border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5'>
+              <div className='mb-2 flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300'>
+                <Pin className='size-3.5' aria-hidden='true' />
+                <span>
+                  {t(
+                    'Pinned recommended groups (shown first with golden highlight)'
+                  )}
+                </span>
+              </div>
+              <div className='flex flex-wrap items-center gap-2'>
+                {pinnedList.map((name, index) => (
+                  <div
+                    key={name}
+                    className='inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-background/90 py-0.5 pr-1 pl-2 text-xs font-medium shadow-xs'
+                  >
+                    <span className='text-amber-600 dark:text-amber-400 tabular-nums'>
+                      #{index + 1}
+                    </span>
+                    <span>{name}</span>
+                    {pinnedList.length > 1 && (
+                      <>
+                        <Button
+                          type='button'
+                          variant='ghost'
+                          size='icon-xs'
+                          disabled={index === 0}
+                          onClick={() => movePinned(index, -1)}
+                          aria-label={t('Move pinned group up')}
+                          className='size-5'
+                        >
+                          <ArrowLeft className='size-3' />
+                        </Button>
+                        <Button
+                          type='button'
+                          variant='ghost'
+                          size='icon-xs'
+                          disabled={index === pinnedList.length - 1}
+                          onClick={() => movePinned(index, 1)}
+                          aria-label={t('Move pinned group down')}
+                          className='size-5'
+                        >
+                          <ArrowRight className='size-3' />
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon-xs'
+                      onClick={() => togglePin(name)}
+                      aria-label={t('Unpin group')}
+                      className='text-muted-foreground hover:text-destructive size-5'
+                    >
+                      <X className='size-3' />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <StaticDataTable
-            tableClassName='min-w-[760px]'
+            tableClassName='min-w-[840px]'
             tableProps={{ 'aria-label': t('Pricing groups') }}
             data={visibleRows}
             getRowKey={(row) => row._id}
@@ -718,6 +849,47 @@ function GroupPricingTable({
                     />
                   </div>
                 ),
+              },
+              {
+                id: 'pinned',
+                header: t('Pin to top'),
+                className: 'w-24 text-center',
+                cell: (row) => {
+                  const groupName = row.name.trim()
+                  const pinIdx = groupName ? pinnedList.indexOf(groupName) : -1
+                  const isPinned = pinIdx >= 0
+                  return (
+                    <div className='flex justify-center'>
+                      <Button
+                        type='button'
+                        variant={isPinned ? 'secondary' : 'ghost'}
+                        size='sm'
+                        disabled={!row.selectable || !groupName}
+                        onClick={() => togglePin(groupName)}
+                        aria-pressed={isPinned}
+                        aria-label={
+                          isPinned ? t('Unpin group') : t('Pin to top')
+                        }
+                        className={
+                          isPinned
+                            ? 'h-7 gap-1 border border-amber-500/40 bg-amber-500/15 px-2 text-xs text-amber-700 hover:bg-amber-500/25 dark:text-amber-300'
+                            : 'text-muted-foreground h-7 px-2 text-xs'
+                        }
+                      >
+                        <Pin
+                          className={
+                            isPinned
+                              ? 'size-3.5 fill-amber-500 text-amber-500'
+                              : 'size-3.5'
+                          }
+                        />
+                        {isPinned && (
+                          <span className='tabular-nums'>#{pinIdx + 1}</span>
+                        )}
+                      </Button>
+                    </div>
+                  )
+                },
               },
               {
                 id: 'description',

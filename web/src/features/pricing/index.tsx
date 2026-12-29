@@ -49,6 +49,8 @@ export function Pricing() {
     usableGroup,
     endpointMap,
     autoGroups,
+    pinnedGroups,
+    pinnedModels,
     modelOrder,
     isLoading,
     priceRate,
@@ -82,7 +84,7 @@ export function Pricing() {
     availableTags,
     clearFilters,
     clearSearch,
-  } = useFilters(models || [], modelOrder)
+  } = useFilters(models || [], modelOrder, pinnedModels)
 
   const handleModelClick = useCallback((modelName: string) => {
     setSelectedModelName(modelName)
@@ -98,13 +100,21 @@ export function Pricing() {
     [models, selectedModelName]
   )
 
-  const availableGroups = useMemo(
-    () =>
-      Object.keys(usableGroup || {}).filter(
-        (g) => !EXCLUDED_GROUPS.includes(g)
-      ),
-    [usableGroup]
-  )
+  const availableGroups = useMemo(() => {
+    const raw = Object.keys(usableGroup || {}).filter(
+      (g) => !EXCLUDED_GROUPS.includes(g)
+    )
+    if (!pinnedGroups || pinnedGroups.length === 0) return raw
+    const pinRank = new Map(pinnedGroups.map((g, idx) => [g, idx]))
+    return [...raw].sort((a, b) => {
+      const rankA = pinRank.get(a)
+      const rankB = pinRank.get(b)
+      if (rankA !== undefined && rankB === undefined) return -1
+      if (rankA === undefined && rankB !== undefined) return 1
+      if (rankA !== undefined && rankB !== undefined) return rankA - rankB
+      return 0
+    })
+  }, [usableGroup, pinnedGroups])
 
   const handleClearAll = useCallback(() => {
     clearFilters()
@@ -217,6 +227,7 @@ export function Pricing() {
               onTagChange={setTagFilter}
               vendors={vendors || []}
               groups={availableGroups}
+              pinnedGroups={pinnedGroups}
               groupRatios={groupRatio}
               tags={availableTags}
               models={models || []}
@@ -249,6 +260,7 @@ export function Pricing() {
                 onTagChange={setTagFilter}
                 vendors={vendors || []}
                 groups={availableGroups}
+                pinnedGroups={pinnedGroups}
                 groupRatios={groupRatio}
                 tags={availableTags}
                 models={models || []}

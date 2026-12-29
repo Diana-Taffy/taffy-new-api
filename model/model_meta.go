@@ -1,16 +1,99 @@
 package model
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
-	"github.com/QuantumNous/new-api/relaykit/match"
 
 	"gorm.io/gorm"
 )
+
+// VideoLimits holds optional structured video capability limits shown on the
+// Model Square card and details drawer. Nil fields mean "unset" (the frontend
+// falls back to description parsing), whereas 0 means "explicitly unsupported".
+type VideoLimits struct {
+	MaxReferenceImages *int `json:"max_reference_images,omitempty"`
+	MaxReferenceVideos *int `json:"max_reference_videos,omitempty"`
+	MaxReferenceAudios *int `json:"max_reference_audios,omitempty"`
+	MinSeconds         *int `json:"min_seconds,omitempty"`
+	MaxSeconds         *int `json:"max_seconds,omitempty"`
+	MaxPromptLength    *int `json:"max_prompt_length,omitempty"`
+}
+
+func (v *VideoLimits) IsEmpty() bool {
+	if v == nil {
+		return true
+	}
+	return v.MaxReferenceImages == nil &&
+		v.MaxReferenceVideos == nil &&
+		v.MaxReferenceAudios == nil &&
+		v.MinSeconds == nil &&
+		v.MaxSeconds == nil &&
+		v.MaxPromptLength == nil
+}
+
+func (v *VideoLimits) Clone() *VideoLimits {
+	if v == nil || v.IsEmpty() {
+		return nil
+	}
+	cloneInt := func(p *int) *int {
+		if p == nil {
+			return nil
+		}
+		val := *p
+		return &val
+	}
+	return &VideoLimits{
+		MaxReferenceImages: cloneInt(v.MaxReferenceImages),
+		MaxReferenceVideos: cloneInt(v.MaxReferenceVideos),
+		MaxReferenceAudios: cloneInt(v.MaxReferenceAudios),
+		MinSeconds:         cloneInt(v.MinSeconds),
+		MaxSeconds:         cloneInt(v.MaxSeconds),
+		MaxPromptLength:    cloneInt(v.MaxPromptLength),
+	}
+}
+
+func (v *VideoLimits) Validate() error {
+	if v == nil || v.IsEmpty() {
+		return nil
+	}
+	checkRange := func(name string, p *int, minVal, maxVal int) error {
+		if p == nil {
+			return nil
+		}
+		if *p < minVal || *p > maxVal {
+			return fmt.Errorf("%s must be between %d and %d", name, minVal, maxVal)
+		}
+		return nil
+	}
+	if err := checkRange("max_reference_images", v.MaxReferenceImages, 0, 1000); err != nil {
+		return err
+	}
+	if err := checkRange("max_reference_videos", v.MaxReferenceVideos, 0, 1000); err != nil {
+		return err
+	}
+	if err := checkRange("max_reference_audios", v.MaxReferenceAudios, 0, 1000); err != nil {
+		return err
+	}
+	if err := checkRange("min_seconds", v.MinSeconds, 1, 86400); err != nil {
+		return err
+	}
+	if err := checkRange("max_seconds", v.MaxSeconds, 1, 86400); err != nil {
+		return err
+	}
+	if v.MinSeconds != nil && v.MaxSeconds != nil && *v.MinSeconds > *v.MaxSeconds {
+		return errors.New("min_seconds cannot be greater than max_seconds")
+	}
+	if err := checkRange("max_prompt_length", v.MaxPromptLength, 1, 1000000); err != nil {
+		return err
+	}
+	return nil
+}
 
 const (
 	NameRuleExact = iota
@@ -41,6 +124,8 @@ type Model struct {
 	Tags               string         `json:"tags,omitempty" gorm:"type:varchar(255)"`
 	VendorID           int            `json:"vendor_id,omitempty" gorm:"index"`
 	Endpoints          string         `json:"endpoints,omitempty" gorm:"type:text"`
+	VideoLimitsJSON    string         `json:"-" gorm:"column:video_limits;type:text"`
+	VideoLimits        *VideoLimits   `json:"video_limits,omitempty" gorm:"-"`
 	SupportedEndpoints []string       `json:"supported_endpoints,omitempty" gorm:"-"`
 	Status             int            `json:"status" gorm:"default:1"`
 	SyncOfficial       int            `json:"sync_official" gorm:"default:1"`
@@ -65,13 +150,13 @@ type Model struct {
 func (mi *Model) MatchesName(name string) bool {
 	switch mi.NameRule {
 	case NameRulePrefix:
-		return match.Prefix.Match(name, mi.ModelName)
+		return strings.HasPrefix(name, mi.ModelName)
 	case NameRuleSuffix:
-		return match.Suffix.Match(name, mi.ModelName)
+		return strings.HasSuffix(name, mi.ModelName)
 	case NameRuleContains:
-		return match.Contains.Match(name, mi.ModelName)
+		return strings.Contains(name, mi.ModelName)
 	default:
-		return match.Exact.Match(name, mi.ModelName)
+		return name == mi.ModelName
 	}
 }
 
@@ -234,7 +319,44 @@ func SearchModelsWithChannels(keyword, vendor, status, syncOfficial string, offs
 	return records[offset:end], int64(total), nil
 }
 
+func (mi *Model) PrepareVideoLimits() error {
+	if mi == nil {
+		return nil
+	}
+	if mi.VideoLimits == nil || mi.VideoLimits.IsEmpty() {
+		mi.VideoLimits = nil
+		mi.VideoLimitsJSON = ""
+		return nil
+	}
+	if err := mi.VideoLimits.Validate(); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(mi.VideoLimits)
+	if err != nil {
+		return err
+	}
+	mi.VideoLimitsJSON = string(raw)
+	return nil
+}
+
+func (mi *Model) AfterFind(_ *gorm.DB) error {
+	if mi == nil || strings.TrimSpace(mi.VideoLimitsJSON) == "" {
+		return nil
+	}
+	var parsed VideoLimits
+	if err := json.Unmarshal([]byte(mi.VideoLimitsJSON), &parsed); err != nil {
+		return nil
+	}
+	if !parsed.IsEmpty() {
+		mi.VideoLimits = &parsed
+	}
+	return nil
+}
+
 func (mi *Model) Insert() error {
+	if err := mi.PrepareVideoLimits(); err != nil {
+		return err
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
@@ -260,13 +382,16 @@ func IsModelNameDuplicated(id int, name string) (bool, error) {
 }
 
 func (mi *Model) Update() error {
+	if err := mi.PrepareVideoLimits(); err != nil {
+		return err
+	}
 	return metadataTransaction(func(tx *gorm.DB) error {
 		if err := validateModelVendor(tx, mi.VendorID); err != nil {
 			return err
 		}
 		mi.UpdatedTime = common.GetTimestamp()
 		return tx.Model(&Model{}).Where("id = ?", mi.Id).
-			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "status", "sync_official", "name_rule", "updated_time").Updates(mi).Error
+			Select("model_name", "description", "icon", "tags", "vendor_id", "endpoints", "video_limits", "status", "sync_official", "name_rule", "updated_time").Updates(mi).Error
 	})
 }
 

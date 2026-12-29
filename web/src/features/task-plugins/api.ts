@@ -181,9 +181,8 @@ export async function deleteTaskPluginVersion(
   version: string,
   force = false
 ) {
-  const response = await api.post<ApiResponse<TaskPluginPricingNotice>>(
-    `/api/plugin/task/${encodeURIComponent(key)}/versions/${encodeURIComponent(version)}/delete`,
-    undefined,
+  const response = await api.delete<ApiResponse<TaskPluginPricingNotice>>(
+    `/api/plugin/task/${encodeURIComponent(key)}/versions/${encodeURIComponent(version)}`,
     { ...mutationConfig, params: force ? { force: true } : undefined }
   )
   return requireSuccess(response.data)

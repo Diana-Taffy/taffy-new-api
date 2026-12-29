@@ -27,7 +27,7 @@ import { TIME_FUNCTIONS, type ExpressionNode, type TimeFunction } from './types'
 type Translate = (key: string, options?: TOptions) => string
 type Description = {
   text: string
-  kind: 'calendar' | 'clock' | 'combined' | 'holiday-exclusion'
+  kind: 'calendar' | 'clock' | 'combined'
   timezone: string
   disjunction?: boolean
 }
@@ -135,16 +135,7 @@ function describeBillingCondition(
   t: Translate,
   locale: string
 ): Description | null {
-  const negated = node.kind === 'unary' && node.operator === '!'
-  const predicate = negated ? node.operand : node
-  if (predicate.kind === 'call' && predicate.name === 'holiday') {
-    return {
-      text: negated ? t('Non-holiday in China') : t('Chinese public holiday'),
-      kind: negated ? 'holiday-exclusion' : 'calendar',
-      timezone: 'Asia/Shanghai',
-    }
-  }
-  if (negated) {
+  if (node.kind === 'unary' && node.operator === '!') {
     const description = describeBillingCondition(node.operand, t, locale)
     if (!description) return null
     return {
@@ -217,15 +208,12 @@ function describeBillingCondition(
   const clocks = parts.filter((part) => part.kind === 'clock')
   if (
     node.operator === '&&' &&
-    parts.every((part) => part.kind !== 'combined') &&
+    parts.length === 2 &&
     calendars.length === 1 &&
     clocks.length === 1
   ) {
-    const condition = `${calendars[0].text} ${clocks[0].text}`
     return {
-      text: parts.some((part) => part.kind === 'holiday-exclusion')
-        ? t('{{condition}}, excluding Chinese public holidays', { condition })
-        : condition,
+      text: `${calendars[0].text} ${clocks[0].text}`,
       kind: 'combined',
       timezone: parts[0].timezone,
     }

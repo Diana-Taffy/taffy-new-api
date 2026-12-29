@@ -33,9 +33,7 @@ export function declaredPluginScope(
 }
 
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {
-  if (a.length !== b.length) return false
-  const remaining = new Set(b)
-  return a.every((item) => remaining.delete(item))
+  return a.length === b.length && a.every((item) => b.includes(item))
 }
 
 /** Whether two scopes hold the same models and channel types, in any order. */

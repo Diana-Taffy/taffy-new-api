@@ -7,7 +7,6 @@ import (
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	kitreasoning "github.com/QuantumNous/new-api/relaykit/relayconvert/reasoning"
 	"github.com/QuantumNous/new-api/relaykit/types"
-	"github.com/QuantumNous/new-api/service"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,7 +21,7 @@ func newConvertRequestFailedError(c *gin.Context, info *relaycommon.RelayInfo, e
 		info.RecordConversionDiagnostics(c, loss.Diagnostics)
 		return types.NewErrorWithStatusCode(err, types.ErrorCodeConvertRequestFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
-	if kitreasoning.IsClientError(err) || service.IsMediaInputError(err) {
+	if kitreasoning.IsClientError(err) {
 		return types.NewErrorWithStatusCode(err, types.ErrorCodeConvertRequestFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
 	}
 	return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())

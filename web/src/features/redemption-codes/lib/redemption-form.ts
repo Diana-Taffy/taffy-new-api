@@ -42,9 +42,27 @@ export function getRedemptionFormSchema(t: TFunction) {
     expired_time: z.date().nullable(),
     count: z
       .number()
+      .int(msg.COUNT_INVALID)
       .min(REDEMPTION_VALIDATION.COUNT_MIN, msg.COUNT_INVALID)
       .max(REDEMPTION_VALIDATION.COUNT_MAX, msg.COUNT_INVALID)
       .optional(),
+    limit_per_user_enabled: z.boolean().optional(),
+    max_uses_per_user: z.number().optional(),
+  }).superRefine((values, ctx) => {
+    if (!values.limit_per_user_enabled) return
+    const val = values.max_uses_per_user
+    if (
+      val === undefined ||
+      !Number.isInteger(val) ||
+      val < REDEMPTION_VALIDATION.MAX_USES_PER_USER_MIN ||
+      val > REDEMPTION_VALIDATION.MAX_USES_PER_USER_MAX
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['max_uses_per_user'],
+        message: msg.MAX_USES_PER_USER_INVALID,
+      })
+    }
   })
 }
 
@@ -53,6 +71,8 @@ export type RedemptionFormValues = {
   quota_dollars: number
   expired_time: Date | null
   count?: number
+  limit_per_user_enabled?: boolean
+  max_uses_per_user?: number
 }
 
 // ============================================================================
@@ -64,6 +84,8 @@ export const REDEMPTION_FORM_DEFAULT_VALUES: RedemptionFormValues = {
   quota_dollars: 10,
   expired_time: null,
   count: 1,
+  limit_per_user_enabled: false,
+  max_uses_per_user: 1,
 }
 
 // ============================================================================
@@ -83,6 +105,9 @@ export function transformFormDataToPayload(
       ? Math.floor(data.expired_time.getTime() / 1000)
       : 0,
     count: data.count || 1,
+    max_uses_per_user: data.limit_per_user_enabled
+      ? Math.max(1, data.max_uses_per_user || 1)
+      : 0,
   }
 }
 
@@ -92,6 +117,7 @@ export function transformFormDataToPayload(
 export function transformRedemptionToFormDefaults(
   redemption: Redemption
 ): RedemptionFormValues {
+  const maxUses = redemption.max_uses_per_user ?? 0
   return {
     name: redemption.name,
     quota_dollars: quotaUnitsToEditableAmount(redemption.quota),
@@ -100,5 +126,7 @@ export function transformRedemptionToFormDefaults(
         ? new Date(redemption.expired_time * 1000)
         : null,
     count: 1,
+    limit_per_user_enabled: maxUses > 0,
+    max_uses_per_user: maxUses > 0 ? maxUses : 1,
   }
 }

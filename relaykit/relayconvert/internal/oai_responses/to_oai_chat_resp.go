@@ -1,7 +1,6 @@
 package oairesponses
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,6 +14,8 @@ const (
 	responsesEventCompleted                 = "response.completed"
 	responsesEventDone                      = "response.done"
 	responsesEventIncomplete                = "response.incomplete"
+	responsesEventFailed                    = "response.failed"
+	responsesEventError                     = "response.error"
 	responsesEventOutputTextDelta           = "response.output_text.delta"
 	responsesEventOutputTextAnnotationAdded = "response.output_text.annotation.added"
 	responsesEventOutputItemAdded           = "response.output_item.added"
@@ -40,7 +41,7 @@ func ResponsesFinishReasonFromStatus(resp *dto.OpenAIResponsesResponse) (string,
 		return "", false
 	}
 
-	status := resp.StatusString()
+	status := responseStatusString(resp)
 	if status != "incomplete" {
 		return "", false
 	}
@@ -60,7 +61,7 @@ func ResponsesResponseToChatCompletionsResponse(resp *dto.OpenAIResponsesRespons
 		return nil, nil, errors.New("response is nil")
 	}
 
-	text := ExtractAssistantTextFromResponses(resp)
+	text := ExtractOutputTextFromResponses(resp)
 	reasoning := ExtractReasoningTextFromResponses(resp)
 
 	usage := UsageFromResponsesUsage(resp.Usage)
@@ -77,7 +78,10 @@ func ResponsesResponseToChatCompletionsResponse(resp *dto.OpenAIResponsesRespons
 			if name == "" {
 				continue
 			}
-			callId := responsesToolCallID(out.CallId, out.ID)
+			callId := strings.TrimSpace(out.CallId)
+			if callId == "" {
+				callId = strings.TrimSpace(out.ID)
+			}
 			if out.Type == responsesOutputTypeCustomToolCall {
 				toolCalls = append(toolCalls, dto.ToolCallResponse{
 					ID:   callId,
@@ -241,18 +245,7 @@ func usageFromResponsesUsage(src *dto.Usage, createBillingSnapshot bool) *dto.Us
 	return usage
 }
 
-// ExtractAssistantTextFromResponses excludes reasoning, which can have its own deltas.
-func ExtractAssistantTextFromResponses(resp *dto.OpenAIResponsesResponse) string {
-	return extractOutputText(resp, false)
-}
-
-// ExtractOutputTextFromResponses keeps the full fallback for callers that
-// estimate usage when the upstream omits it.
 func ExtractOutputTextFromResponses(resp *dto.OpenAIResponsesResponse) string {
-	return extractOutputText(resp, true)
-}
-
-func extractOutputText(resp *dto.OpenAIResponsesResponse, includeReasoning bool) string {
 	if resp == nil || len(resp.Output) == 0 {
 		return ""
 	}
@@ -261,7 +254,7 @@ func extractOutputText(resp *dto.OpenAIResponsesResponse, includeReasoning bool)
 
 	// Prefer assistant message outputs.
 	for _, out := range resp.Output {
-		if out.Type != responsesOutputTypeMessage {
+		if out.Type != "message" {
 			continue
 		}
 		if out.Role != "" && out.Role != "assistant" {
@@ -279,19 +272,8 @@ func extractOutputText(resp *dto.OpenAIResponsesResponse, includeReasoning bool)
 		return sb.String()
 	}
 	for _, out := range resp.Output {
-		if out.Type == responsesOutputTypeReasoning {
-			if includeReasoning {
-				// Empty terminal streams are reconstructed as summaries. Prefer
-				// reasoning content when both forms describe the same output.
-				appendSeparatedText(&sb, reasoningOutputText(&out))
-			}
-			continue
-		}
 		var outputText strings.Builder
 		for _, c := range out.Content {
-			if !includeReasoning && c.Type == "reasoning_text" {
-				continue
-			}
 			if c.Text != "" {
 				outputText.WriteString(c.Text)
 			}
@@ -361,16 +343,23 @@ func appendSeparatedText(builder *strings.Builder, text string) {
 	builder.WriteString(text)
 }
 
+func responseStatusString(resp *dto.OpenAIResponsesResponse) string {
+	if resp == nil || len(resp.Status) == 0 {
+		return ""
+	}
+	var status string
+	_ = kitutil.Unmarshal(resp.Status, &status)
+	return strings.TrimSpace(status)
+}
+
 func ensureIncompleteResponse(resp *dto.OpenAIResponsesResponse) *dto.OpenAIResponsesResponse {
 	if resp == nil {
 		resp = &dto.OpenAIResponsesResponse{}
 	}
-	resp.MarkIncomplete()
+	if len(resp.Status) == 0 {
+		resp.Status = []byte(`"incomplete"`)
+	}
 	return resp
-}
-
-func responsesToolCallID(callID, itemID string) string {
-	return cmp.Or(strings.TrimSpace(callID), strings.TrimSpace(itemID))
 }
 
 func isResponsesToolOutputType(outputType string) bool {

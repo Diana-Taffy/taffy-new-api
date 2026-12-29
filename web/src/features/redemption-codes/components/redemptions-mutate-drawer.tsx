@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { zodResolver } from '@hookform/resolvers/zod'
 import { type FormEvent, useEffect, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -50,6 +50,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Switch } from '@/components/ui/switch'
 import {
   formatQuotaWithCurrency,
   getCurrencyDisplay,
@@ -166,6 +167,12 @@ export function RedemptionsMutateDrawer({
     !isUpdate ||
     (redemptionLoadState === 'ready' && loadedRedemption?.id === redemptionId)
   const isLoadingRedemption = redemptionLoadState === 'loading'
+  const limitPerUserEnabled = Boolean(
+    useWatch({
+      control: form.control,
+      name: 'limit_per_user_enabled',
+    })
+  )
 
   const onSubmit = async (data: RedemptionFormValues) => {
     if (isUpdate && (!currentRow || !loadedRedemption || !isUpdateReady)) {
@@ -397,36 +404,146 @@ export function RedemptionsMutateDrawer({
                   />
 
                   {!isUpdate && (
-                    <FormField
-                      control={form.control}
-                      name='count'
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t('Quantity')}</FormLabel>
-                          <FormControl>
-                            <Input
-                              {...field}
-                              type='number'
-                              min='1'
-                              max='100'
-                              placeholder={t('Number of codes to create')}
-                              onChange={(e) =>
-                                field.onChange(
-                                  Number.parseInt(e.target.value, 10) || 1
-                                )
-                              }
-                            />
-                          </FormControl>
-                          <FormDescription>
-                            {t(
-                              'Create multiple redemption codes at once (1-100)'
+                    <>
+                      <FormField
+                        control={form.control}
+                        name='count'
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t('Quantity')}</FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                type='number'
+                                min='1'
+                                max='100'
+                                placeholder={t('Number of codes to create')}
+                                onChange={(e) =>
+                                  field.onChange(
+                                    Number.parseInt(e.target.value, 10) || 1
+                                  )
+                                }
+                              />
+                            </FormControl>
+                            <FormDescription>
+                              {t(
+                                'Create multiple redemption codes at once (1-100)'
+                              )}
+                            </FormDescription>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+
+                      <div className='border-border/70 bg-muted/30 space-y-3 rounded-lg border p-3.5'>
+                        <FormField
+                          control={form.control}
+                          name='limit_per_user_enabled'
+                          render={({ field }) => (
+                            <FormItem className='flex items-start justify-between gap-4 space-y-0'>
+                              <div className='space-y-1'>
+                                <FormLabel className='text-sm font-medium'>
+                                  {t('Limit per user for this batch')}
+                                </FormLabel>
+                                <FormDescription className='text-xs'>
+                                  {t(
+                                    'Codes generated together share one batch ID. Each user can only redeem up to the limit from this batch, without affecting future batches.'
+                                  )}
+                                </FormDescription>
+                              </div>
+                              <FormControl>
+                                <Switch
+                                  checked={Boolean(field.value)}
+                                  onCheckedChange={(checked) => {
+                                    field.onChange(checked)
+                                    if (!checked) {
+                                      form.setValue('max_uses_per_user', 1, {
+                                        shouldValidate: false,
+                                      })
+                                      form.clearErrors('max_uses_per_user')
+                                    } else if (
+                                      form.getValues('max_uses_per_user') ===
+                                      undefined
+                                    ) {
+                                      form.setValue('max_uses_per_user', 1)
+                                    }
+                                  }}
+                                  aria-label={t(
+                                    'Limit per user for this batch'
+                                  )}
+                                />
+                              </FormControl>
+                            </FormItem>
+                          )}
+                        />
+
+                        {limitPerUserEnabled && (
+                          <FormField
+                            control={form.control}
+                            name='max_uses_per_user'
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>
+                                  {t('Max redemptions per user')}
+                                </FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    type='number'
+                                    min='1'
+                                    max='100'
+                                    step='1'
+                                    value={field.value ?? ''}
+                                    onChange={(e) => {
+                                      const raw = e.target.value.trim()
+                                      if (raw === '') {
+                                        field.onChange(undefined)
+                                        return
+                                      }
+                                      const parsed = Number(raw)
+                                      field.onChange(
+                                        Number.isFinite(parsed)
+                                          ? parsed
+                                          : undefined
+                                      )
+                                    }}
+                                  />
+                                </FormControl>
+                                <FormDescription>
+                                  {t(
+                                    'Set to 1 so each user can claim at most one code from this giveaway batch (1-100)'
+                                  )}
+                                </FormDescription>
+                                <FormMessage />
+                              </FormItem>
                             )}
-                          </FormDescription>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+                          />
+                        )}
+                      </div>
+                    </>
                   )}
+
+                  {isUpdate &&
+                    loadedRedemption &&
+                    (loadedRedemption.max_uses_per_user ?? 0) > 0 && (
+                      <div className='border-border/70 bg-muted/30 space-y-1.5 rounded-lg border p-3.5 text-sm'>
+                        <div className='font-medium'>
+                          {t('Batch Redemption Limit')}
+                        </div>
+                        <div className='text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1 text-xs'>
+                          <span>
+                            {t('Max {{count}} per user', {
+                              count: loadedRedemption.max_uses_per_user,
+                            })}
+                          </span>
+                          {loadedRedemption.batch_id && (
+                            <span className='font-mono'>
+                              {t('Batch ID')}: {loadedRedemption.batch_id}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                 </SideDrawerSection>
               </fieldset>
             </form>

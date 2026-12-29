@@ -32,7 +32,6 @@ export type BillingUsageUnit = 'second' | 'count' | 'token' | 'credit'
 export type BillingUsageFieldSchema = {
   type?: 'number' | 'boolean'
   unit?: BillingUsageUnit
-  maxSeconds?: number
   unitLabel?: string | Record<string, string>
   enum?: string[]
   enumLabels?: Record<string, string | Record<string, string>>
@@ -46,8 +45,16 @@ export type BillingUsageExample = {
   facts: Record<string, string | number>
 }
 
+export type VideoLimits = {
+  max_reference_images?: number
+  max_reference_videos?: number
+  max_reference_audios?: number
+  min_seconds?: number
+  max_seconds?: number
+  max_prompt_length?: number
+}
+
 export type BillingPluginVariant = {
-  enable_groups?: string[]
   plugin_key: string
   plugin_name: string
   icon?: string
@@ -55,15 +62,13 @@ export type BillingPluginVariant = {
   billing_mode?: 'ratio' | 'tiered_expr'
   billing_usage_schema: BillingUsageSchema
   billing_usage_examples?: BillingUsageExample[]
+  clmm_limits?: VideoLimits[]
 }
 
 export type PricingModel = {
   billing_plugin_variants?: BillingPluginVariant[]
-  billing_plugin_usage_schemas?: Record<string, BillingUsageSchema>
   // Requests outside the plugin variants still pay the model-level price.
   ordinary_pricing?: boolean
-  ordinary_pricing_groups?: string[]
-  price_unavailable?: boolean
   id: number
   model_name: string
   description?: string
@@ -84,6 +89,8 @@ export type PricingModel = {
   enable_groups: string[]
   tags?: string
   supported_endpoint_types?: string[]
+  video_limits?: VideoLimits | null
+  pinned?: boolean
   key?: string
   group_ratio?: Record<string, number>
   /** Billing mode (e.g. "tiered_expr") used to flag dynamic pricing */
@@ -140,6 +147,8 @@ export type PricingData = {
   usable_group: Record<string, { desc: string; ratio: number }>
   supported_endpoint: Record<string, string>
   auto_groups: string[]
+  pinned_groups?: string[]
+  pinned_models?: string[]
   model_order?: ModelOrder
 }
 

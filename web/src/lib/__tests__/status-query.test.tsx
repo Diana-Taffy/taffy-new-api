@@ -21,7 +21,12 @@ import { cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 
+import {
+  parseHeaderNavModules,
+  serializeHeaderNavModules,
+} from '@/features/system-settings/maintenance/config'
 import { useStatus } from '@/hooks/use-status'
+import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { api } from '@/lib/api'
 import {
   getModuleAccessForGuard,
@@ -177,6 +182,38 @@ describe('shared status query deduplication', () => {
       ).toBe('refreshed')
     })
     expect(statusRequests).toHaveLength(1)
+  })
+})
+
+describe('video studio top navigation', () => {
+  test('shows the studio immediately after the canvas for legacy settings', () => {
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(STATUS_QUERY_KEY, {
+      HeaderNavModules: '{"canvas":true}',
+    })
+    const { result } = renderHook(useTopNavLinks, {
+      wrapper: wrapper(queryClient),
+    })
+    const paths = result.current.map((link) => link.href)
+    const canvasIndex = paths.indexOf('/canvas')
+    expect(canvasIndex).toBeGreaterThanOrEqual(0)
+    expect(paths[canvasIndex + 1]).toBe('/create')
+  })
+
+  test('keeps the canvas when the studio is disabled in saved settings', () => {
+    const config = parseHeaderNavModules('{"canvas":true}')
+    expect(config.create).toBe(true)
+    config.create = false
+    const queryClient = createQueryClient()
+    queryClient.setQueryData(STATUS_QUERY_KEY, {
+      HeaderNavModules: serializeHeaderNavModules(config),
+    })
+    const { result } = renderHook(useTopNavLinks, {
+      wrapper: wrapper(queryClient),
+    })
+    const paths = result.current.map((link) => link.href)
+    expect(paths).toContain('/canvas')
+    expect(paths).not.toContain('/create')
   })
 })
 

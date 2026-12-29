@@ -1,10 +1,12 @@
 package middleware
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +35,7 @@ type ModelRequest struct {
 
 func Distribute() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		logVideoRequestBody(c)
 		var channel *model.Channel
 		defer func() {
 			if c.Writer.Status() >= 400 {
@@ -780,4 +783,69 @@ func extractModelNameFromGeminiPath(path string) string {
 
 	// 返回模型名部分
 	return path[startIndex : startIndex+colonIndex]
+}
+
+// logVideoRequestBody records what a video submit actually carried when
+// VIDEO_DEBUG=1. Uses common.UnmarshalBodyReusable so the request body stays intact
+// for downstream relay handlers, and redacts query params / base64 payloads.
+func logVideoRequestBody(c *gin.Context) {
+	if os.Getenv("VIDEO_DEBUG") != "1" {
+		return
+	}
+	if c.Request.Method != http.MethodPost || !strings.Contains(c.Request.URL.Path, "/v1/videos") {
+		return
+	}
+	/* A summary, not the body: the prompt is thousands of characters and would
+	   push the fields that matter off the end of the line. */
+	var payload struct {
+		Model              string          `json:"model"`
+		Prompt             string          `json:"prompt"`
+		Seconds            json.RawMessage `json:"seconds"`
+		AspectRatio        string          `json:"aspect_ratio"`
+		Resolution         string          `json:"resolution"`
+		ReferenceImageURLs []string        `json:"reference_image_urls"`
+		Metadata           struct {
+			Ratio      string `json:"ratio"`
+			Resolution string `json:"resolution"`
+			Content    []struct {
+				Type     string `json:"type"`
+				Role     string `json:"role"`
+				ImageURL struct {
+					URL string `json:"url"`
+				} `json:"image_url"`
+			} `json:"content"`
+		} `json:"metadata"`
+	}
+	if err := common.UnmarshalBodyReusable(c, &payload); err != nil {
+		logger.LogWarn(c, common.LogText("video_debug path=%q unparsable=%q", c.Request.URL.Path, err.Error()))
+		return
+	}
+	promptLen := len([]rune(payload.Prompt))
+
+	rawRefs := payload.ReferenceImageURLs
+	for _, part := range payload.Metadata.Content {
+		if part.Type == "image_url" || part.Type == "image" {
+			rawRefs = append(rawRefs, part.ImageURL.URL)
+		}
+	}
+	refs := make([]string, 0, len(rawRefs))
+	for _, ref := range rawRefs {
+		refs = append(refs, sanitizeDebugRef(ref))
+	}
+	logger.LogWarn(c, common.LogText(
+		"video_debug path=%q model=%q seconds=%s promptRunes=%d aspect=%q res=%q metadataRatio=%q metadataRes=%q refCount=%d refs=%v",
+		c.Request.URL.Path, payload.Model, string(payload.Seconds), promptLen,
+		payload.AspectRatio, payload.Resolution, payload.Metadata.Ratio, payload.Metadata.Resolution,
+		len(refs), refs))
+}
+
+func sanitizeDebugRef(ref string) string {
+	trimmed := strings.TrimSpace(ref)
+	if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+		return "data:[redacted]"
+	}
+	if idx := strings.IndexAny(trimmed, "?#"); idx >= 0 {
+		return trimmed[:idx] + "?[redacted]"
+	}
+	return trimmed
 }

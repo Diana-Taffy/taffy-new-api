@@ -71,7 +71,7 @@ export function deletePasskey(
   signal?: AbortSignal
 ): Promise<unknown> {
   return authResult(
-    api.post('/api/user/passkey/remove', undefined, {
+    api.delete('/api/user/passkey', {
       ...authRequestOptions,
       headers: proofHeaders(proofToken),
       acceptAuthRotation: true,

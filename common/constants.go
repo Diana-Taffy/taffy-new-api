@@ -238,6 +238,10 @@ var (
 	UploadRateLimitNum            = 10
 	UploadRateLimitDuration int64 = 60
 
+	// Per-user reference asset upload rate limit (canvas & studio uploads)
+	AssetUploadRateLimitNum            = 60
+	AssetUploadRateLimitDuration int64 = 60
+
 	DownloadRateLimitNum            = 10
 	DownloadRateLimitDuration int64 = 60
 

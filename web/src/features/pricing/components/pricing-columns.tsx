@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef } from '@tanstack/react-table'
+import { Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -29,7 +30,6 @@ import { StatusBadge } from '@/components/status-badge'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
 import { parseTags } from '../lib/filters'
-import { withBasePricing } from '../lib/plugin-pricing'
 import type { PricingModel } from '../types'
 import { CachedPriceCell } from './cached-price-cell'
 import { ModelBillingModeBadge } from './model-billing-mode-badge'
@@ -65,6 +65,12 @@ export function usePricingColumns(
             <span className='truncate font-mono text-sm font-medium'>
               {model.model_name}
             </span>
+            {model.pinned && (
+              <span className='inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/60 bg-amber-500/18 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-amber-700 dark:border-amber-300/45 dark:bg-amber-400/18 dark:text-amber-200'>
+                <Sparkles className='size-2.5' aria-hidden='true' />
+                {t('Recommended')}
+              </span>
+            )}
           </div>
         )
       },
@@ -76,10 +82,7 @@ export function usePricingColumns(
       accessorKey: 'quota_type',
       header: t('Type'),
       cell: ({ row }) => (
-        <ModelBillingModeBadge
-          model={withBasePricing(row.original, options.selectedGroup)}
-          className='-ml-1.5'
-        />
+        <ModelBillingModeBadge model={row.original} className='-ml-1.5' />
       ),
       size: 110,
       enableSorting: false,

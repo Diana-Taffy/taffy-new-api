@@ -16,6 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useNavigate } from '@tanstack/react-router'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -28,8 +29,8 @@ import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
 import { CreemConfirmDialog } from './components/dialogs/creem-confirm-dialog'
 import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialog'
-import { TransferDialog } from './components/dialogs/transfer-dialog'
 import { RechargeFormCard } from './components/recharge-form-card'
+import { RechargeRecordsCard } from './components/recharge-records-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { DEFAULT_DISCOUNT_RATE, PAYMENT_TYPES } from './constants'
@@ -45,7 +46,6 @@ import {
 import {
   getDefaultPaymentType,
   getMinTopupAmount,
-  getPaymentMinimum,
   dispatchSelectedPayment,
 } from './lib'
 import type {
@@ -62,6 +62,7 @@ interface WalletProps {
 
 export function Wallet(props: WalletProps) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const [user, setUser] = useState<UserWalletData | null>(null)
   const [userLoading, setUserLoading] = useState(true)
   const [topupAmount, setTopupAmount] = useState(0)
@@ -73,13 +74,13 @@ export function Wallet(props: WalletProps) {
   >(null)
   const [paymentLoading, setPaymentLoading] = useState<string | null>(null)
   const [confirmDialogOpen, setConfirmDialogOpen] = useState(false)
-  const [transferDialogOpen, setTransferDialogOpen] = useState(false)
   const [billingDialogOpen, setBillingDialogOpen] = useState(false)
   const [redemptionCode, setRedemptionCode] = useState('')
   const [creemDialogOpen, setCreemDialogOpen] = useState(false)
   const [selectedCreemProduct, setSelectedCreemProduct] =
     useState<CreemProduct | null>(null)
   const [showSubscriptionPanel, setShowSubscriptionPanel] = useState(true)
+  const [recordsRefreshKey, setRecordsRefreshKey] = useState(0)
 
   const { status } = useStatus()
   const { currency } = useSystemConfig()
@@ -98,12 +99,7 @@ export function Wallet(props: WalletProps) {
     calculatePaymentAmount,
     processPayment,
   } = usePayment()
-  const {
-    affiliateLink,
-    loading: affiliateLoading,
-    transferQuota,
-    transferring,
-  } = useAffiliate()
+  const { affiliateLink, loading: affiliateLoading } = useAffiliate()
   const { redeeming, redeemCode } = useRedemption()
   const { processing: creemProcessing, processCreemPayment } = useCreemPayment()
   const { processing: waffoProcessing, processWaffoPayment } = useWaffoPayment()
@@ -127,18 +123,12 @@ export function Wallet(props: WalletProps) {
   }, [])
 
   useEffect(() => {
-    let cancelled = false
-    queueMicrotask(() => {
-      if (!cancelled) void fetchUser()
-    })
-    return () => {
-      cancelled = true
-    }
+    fetchUser()
   }, [fetchUser])
 
   useEffect(() => {
     if (props.initialShowHistory) {
-      queueMicrotask(() => setBillingDialogOpen(true))
+      setBillingDialogOpen(true)
       window.history.replaceState({}, '', window.location.pathname)
     }
   }, [props.initialShowHistory])
@@ -158,44 +148,40 @@ export function Wallet(props: WalletProps) {
   }, [topupInfo, calculatePaymentAmount])
 
   // Get current payment type (selected or default)
-  function getCurrentPaymentType(amount: number) {
-    if (
-      selectedPaymentMethod &&
-      amount >= getPaymentMinimum(topupInfo, selectedPaymentMethod)
-    ) {
-      return selectedPaymentMethod.type
-    }
-    return getDefaultPaymentType(topupInfo, amount)
-  }
+  const getCurrentPaymentType = useCallback(() => {
+    return selectedPaymentMethod?.type || getDefaultPaymentType(topupInfo)
+  }, [selectedPaymentMethod, topupInfo])
 
   // Handle preset selection
   const handleSelectPreset = (preset: PresetAmount) => {
     setTopupAmount(preset.value)
     setSelectedPreset(preset.value)
-    calculatePaymentAmount(preset.value, getCurrentPaymentType(preset.value))
+    calculatePaymentAmount(preset.value, getCurrentPaymentType())
   }
 
   // Handle topup amount change
   const handleTopupAmountChange = (amount: number) => {
     setTopupAmount(amount)
     setSelectedPreset(null)
-    calculatePaymentAmount(amount, getCurrentPaymentType(amount))
+    calculatePaymentAmount(amount, getCurrentPaymentType())
   }
 
   // Handle payment method selection
-  const handlePaymentMethodSelect = async (
-    method: PaymentMethod,
-    waffoIndex: number | null = null
-  ) => {
-    if (topupAmount < getPaymentMinimum(topupInfo, method)) return
+  const handlePaymentMethodSelect = async (method: PaymentMethod) => {
     setSelectedPaymentMethod(method)
-    setSelectedWaffoMethodIndex(waffoIndex)
-    setPaymentLoading(waffoIndex === null ? method.type : `waffo-${waffoIndex}`)
+    setSelectedWaffoMethodIndex(null)
+    setPaymentLoading(method.type)
 
     try {
+      // Validate minimum topup
+      const minTopup = getMinTopupAmount(topupInfo)
+      if (topupAmount < minTopup) {
+        return
+      }
+
       // Calculate payment amount and show confirmation dialog
-      const quote = await calculatePaymentAmount(topupAmount, method.type, true)
-      if (quote > 0) setConfirmDialogOpen(true)
+      await calculatePaymentAmount(topupAmount, method.type)
+      setConfirmDialogOpen(true)
     } finally {
       setPaymentLoading(null)
     }
@@ -218,6 +204,7 @@ export function Wallet(props: WalletProps) {
 
     if (success) {
       setConfirmDialogOpen(false)
+      setRecordsRefreshKey((k) => k + 1)
       await fetchUser()
     }
   }
@@ -229,17 +216,9 @@ export function Wallet(props: WalletProps) {
     const success = await redeemCode(redemptionCode)
     if (success) {
       setRedemptionCode('')
+      setRecordsRefreshKey((k) => k + 1)
       await fetchUser()
     }
-  }
-
-  // Handle transfer
-  const handleTransfer = async (amount: number) => {
-    const success = await transferQuota(amount)
-    if (success) {
-      await fetchUser()
-    }
-    return success
   }
 
   // Handle Creem product selection
@@ -256,15 +235,31 @@ export function Wallet(props: WalletProps) {
     if (success) {
       setCreemDialogOpen(false)
       setSelectedCreemProduct(null)
+      setRecordsRefreshKey((k) => k + 1)
       await fetchUser()
     }
   }
 
-  const handleWaffoMethodSelect = (method: WaffoPayMethod, index: number) =>
-    handlePaymentMethodSelect(
-      { name: method.name, type: PAYMENT_TYPES.WAFFO, icon: method.icon },
-      index
-    )
+  const handleWaffoMethodSelect = async (
+    method: WaffoPayMethod,
+    index: number
+  ) => {
+    const loadingKey = `waffo-${index}`
+    setSelectedPaymentMethod({
+      name: method.name,
+      type: PAYMENT_TYPES.WAFFO,
+      icon: method.icon,
+    })
+    setSelectedWaffoMethodIndex(index)
+    setPaymentLoading(loadingKey)
+
+    try {
+      await calculatePaymentAmount(topupAmount, PAYMENT_TYPES.WAFFO)
+      setConfirmDialogOpen(true)
+    } finally {
+      setPaymentLoading(null)
+    }
+  }
 
   // Get discount rate for current topup amount
   const getDiscountRate = useCallback(() => {
@@ -319,6 +314,7 @@ export function Wallet(props: WalletProps) {
                   onCreemProductSelect={handleCreemProductSelect}
                   enableWaffoTopup={topupInfo?.enable_waffo_topup}
                   waffoPayMethods={topupInfo?.waffo_pay_methods}
+                  waffoMinTopup={topupInfo?.waffo_min_topup}
                   onWaffoMethodSelect={handleWaffoMethodSelect}
                   enableWaffoPancakeTopup={
                     topupInfo?.enable_waffo_pancake_topup
@@ -326,18 +322,24 @@ export function Wallet(props: WalletProps) {
                 />
               </div>
 
-              <SubscriptionPlansCard
-                topupInfo={topupInfo}
-                onAvailabilityChange={handleSubscriptionAvailabilityChange}
-                userQuota={user?.quota}
-                onPurchaseSuccess={fetchUser}
-              />
+              <div id='wallet-subscriptions' className='scroll-mt-4'>
+                <SubscriptionPlansCard
+                  topupInfo={topupInfo}
+                  onAvailabilityChange={handleSubscriptionAvailabilityChange}
+                  userQuota={user?.quota}
+                  onPurchaseSuccess={fetchUser}
+                />
+              </div>
+            </div>
+
+            <div id='wallet-recharge-records' className='scroll-mt-4'>
+              <RechargeRecordsCard refreshKey={recordsRefreshKey} />
             </div>
 
             <AffiliateRewardsCard
               user={user}
               affiliateLink={affiliateLink}
-              onTransfer={() => setTransferDialogOpen(true)}
+              onViewInvite={() => navigate({ to: '/invite' })}
               complianceConfirmed={
                 topupInfo?.payment_compliance_confirmed !== false
               }
@@ -358,14 +360,6 @@ export function Wallet(props: WalletProps) {
         processing={processing || waffoProcessing || pancakeProcessing}
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
-      />
-
-      <TransferDialog
-        open={transferDialogOpen}
-        onOpenChange={setTransferDialogOpen}
-        onConfirm={handleTransfer}
-        availableQuota={user?.aff_quota ?? 0}
-        transferring={transferring}
       />
 
       <BillingHistoryDialog

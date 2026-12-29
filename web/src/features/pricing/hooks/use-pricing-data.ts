@@ -48,6 +48,7 @@ export function usePricingData(enabled = true) {
     if (!data?.data || !data?.vendors) return []
 
     const vendorMap = new Map(data.vendors.map((v) => [v.id, v]))
+    const pinnedSet = new Set(data.pinned_models ?? [])
 
     return data.data.map((model) => {
       const vendor = model.vendor_id
@@ -56,6 +57,7 @@ export function usePricingData(enabled = true) {
       return {
         ...model,
         key: model.model_name,
+        pinned: pinnedSet.has(model.model_name),
         vendor_name: vendor?.name,
         vendor_icon: vendor?.icon,
         vendor_description: vendor?.description,
@@ -71,6 +73,8 @@ export function usePricingData(enabled = true) {
     usableGroup: data?.usable_group ?? {},
     endpointMap: data?.supported_endpoint ?? {},
     autoGroups: data?.auto_groups ?? [],
+    pinnedGroups: data?.pinned_groups ?? [],
+    pinnedModels: data?.pinned_models ?? [],
     modelOrder: data?.model_order,
     isLoading,
     error,

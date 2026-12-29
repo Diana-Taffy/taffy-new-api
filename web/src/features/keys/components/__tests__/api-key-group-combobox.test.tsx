@@ -51,6 +51,7 @@ await i18n.use(initReactI18next).init({
         'Search...': 'Search...',
         'No group found.': 'No group found.',
         'Select a group': 'Select a group',
+        Recommended: 'Recommended',
       },
     },
   },
@@ -220,5 +221,69 @@ describe('API key group combobox Auto effect', () => {
     expect(autoOption.querySelector('[data-auto-group-flow-border]')).toBe(null)
     expect(within(autoOption).getByText('Auto')).toBeInTheDocument()
     setReducedMotion(false)
+  })
+})
+
+describe('API key group combobox pinned recommended groups', () => {
+  test('orders pinned groups first by pinOrder with golden border and Recommended badge', () => {
+    setReducedMotion(false)
+    const pinnedOptions = [
+      { value: 'normal-a', label: 'normal-a', desc: 'Normal group A', ratio: 1 },
+      {
+        value: 'claude-max',
+        label: 'Claude-max',
+        desc: 'Second pinned',
+        ratio: 1.2,
+        pinned: true,
+        pinOrder: 1,
+      },
+      {
+        value: 'chatgpt-pro',
+        label: 'ChatGPT-pro组',
+        desc: 'First pinned',
+        ratio: 0.15,
+        pinned: true,
+        pinOrder: 0,
+      },
+    ]
+
+    function PinnedHarness() {
+      const [val, setVal] = useState('')
+      return (
+        <I18nextProvider i18n={i18n}>
+          <ApiKeyGroupCombobox
+            options={pinnedOptions}
+            value={val}
+            onValueChange={setVal}
+          />
+        </I18nextProvider>
+      )
+    }
+
+    render(<PinnedHarness />)
+    const trigger = getTrigger()
+    fireEvent.click(trigger)
+
+    const items = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="command-item"]'),
+    ]
+    expect(items).toHaveLength(3)
+    expect(items[0]).toHaveTextContent('ChatGPT-pro组')
+    expect(items[1]).toHaveTextContent('Claude-max')
+    expect(items[2]).toHaveTextContent('normal-a')
+
+    expect(items[0]).toHaveAttribute('data-pinned-group-effect', 'option')
+    expect(
+      items[0].querySelector('[data-pinned-group-gold-border]')
+    ).toBeInTheDocument()
+    expect(within(items[0]).getByText('Recommended')).toBeInTheDocument()
+    expect(items[2]).not.toHaveAttribute('data-pinned-group-effect')
+
+    fireEvent.click(items[0])
+    expect(trigger).toHaveAttribute('data-pinned-group-effect', 'trigger')
+    expect(
+      trigger.querySelector('[data-pinned-group-gold-border]')
+    ).toBeInTheDocument()
+    expect(within(trigger).getByText('Recommended')).toBeInTheDocument()
   })
 })

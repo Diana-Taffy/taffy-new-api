@@ -40,7 +40,6 @@ export type PaymentResponse = ApiResponse<Record<string, unknown>> & {
 }
 export type StripePaymentResponse = ApiResponse<{ pay_link: string }>
 export type AffiliateCodeResponse = ApiResponse<string>
-export type AffiliateTransferResponse = ApiResponse
 export type CreemPaymentResponse = ApiResponse<{ checkout_url: string }>
 export type WaffoPaymentResponse = ApiResponse<
   { payment_url?: string } | string
@@ -213,14 +212,6 @@ export interface AmountRequest {
 }
 
 /**
- * Affiliate quota transfer request
- */
-export interface AffiliateTransferRequest {
-  /** Quota amount to transfer */
-  quota: number
-}
-
-/**
  * User wallet data
  */
 export interface UserWalletData {
@@ -257,10 +248,8 @@ export interface TopupRecord {
   id: number
   /** User ID */
   user_id: number
-  /** Price units at checkout, including fractional purchases. */
+  /** Topup amount (quota) */
   amount: number
-  /** Exact credit on orders created with a quota snapshot. */
-  credit_quota?: number
   /** Payment amount (actual money paid) */
   money: number
   /** Trade/order number */
@@ -288,4 +277,25 @@ export interface BillingHistoryResponse {
  */
 export interface CompleteOrderRequest {
   trade_no: string
+}
+
+export type WalletRechargeSource = 'all' | 'online' | 'redemption' | 'admin'
+
+export interface WalletRechargeRecord {
+  id: string
+  source: Exclude<WalletRechargeSource, 'all'>
+  action: 'topup' | 'add' | 'subtract' | 'override' | string
+  quota_delta: number
+  money?: number
+  payment_method?: string
+  trade_no?: string
+  remark?: string
+  created_at: number
+}
+
+export interface WalletRechargeRecordsResponse {
+  items: WalletRechargeRecord[]
+  total: number
+  page: number
+  page_size: number
 }

@@ -56,11 +56,11 @@ export async function updatePlan(
   return res.data
 }
 
-export async function updatePlanStatus(
+export async function patchPlanStatus(
   id: number,
   enabled: boolean
 ): Promise<ApiResponse> {
-  const res = await api.post(`/api/subscription/admin/plans/${id}/status`, {
+  const res = await api.patch(`/api/subscription/admin/plans/${id}`, {
     enabled,
   })
   return res.data
@@ -102,8 +102,8 @@ export async function invalidateUserSubscription(
 export async function deleteUserSubscription(
   subId: number
 ): Promise<ApiResponse> {
-  const res = await api.post(
-    `/api/subscription/admin/user_subscriptions/${subId}/delete`
+  const res = await api.delete(
+    `/api/subscription/admin/user_subscriptions/${subId}`
   )
   return res.data
 }

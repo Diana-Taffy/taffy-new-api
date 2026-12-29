@@ -60,10 +60,13 @@ func relayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIErro
 }
 
 func geminiRelayHandler(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
-	if info.IsNativeGeminiEmbedding() {
-		return relay.GeminiEmbeddingHandler(c, info)
+	var err *types.NewAPIError
+	if strings.Contains(c.Request.URL.Path, "embed") {
+		err = relay.GeminiEmbeddingHandler(c, info)
+	} else {
+		err = relay.GeminiHelper(c, info)
 	}
-	return relay.GeminiHelper(c, info)
+	return err
 }
 
 func Relay(c *gin.Context, relayFormat types.RelayFormat) {
@@ -100,12 +103,11 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 		if newAPIError != nil {
 			service.RecordRequestPolicyTermination(c, newAPIError)
 			logger.LogError(c, common.LogText("relay error: %s", common.LocalLogPreview(newAPIError.Error())))
-			clientErr := newAPIError.ForClient()
-			clientErr.SetMessage(common.MessageWithRequestId(clientErr.Error(), requestId))
+			newAPIError.SetMessage(common.MessageWithRequestId(newAPIError.Error(), requestId))
 			upstreamURLs := common.UpstreamAddresses(c)
 			if relayFormat != types.RelayFormatOpenAIRealtime && c.Writer.Written() &&
 				strings.HasPrefix(c.Writer.Header().Get("Content-Type"), "text/event-stream") {
-				helper.StreamErrorData(c, relayFormat, clientErr)
+				helper.StreamErrorData(c, relayFormat, newAPIError)
 				return
 			}
 			if relayFormat != types.RelayFormatOpenAIRealtime {
@@ -113,15 +115,15 @@ func Relay(c *gin.Context, relayFormat types.RelayFormat) {
 			}
 			switch relayFormat {
 			case types.RelayFormatOpenAIRealtime:
-				helper.WssError(c, ws, clientErr.ToOpenAIError(upstreamURLs...))
+				helper.WssError(c, ws, newAPIError.ToOpenAIError(upstreamURLs...))
 			case types.RelayFormatClaude:
-				c.JSON(clientErr.StatusCode, gin.H{
+				c.JSON(newAPIError.StatusCode, gin.H{
 					"type":  "error",
-					"error": clientErr.ToClaudeError(upstreamURLs...),
+					"error": newAPIError.ToClaudeError(upstreamURLs...),
 				})
 			default:
-				c.JSON(clientErr.StatusCode, gin.H{
-					"error": clientErr.ToOpenAIError(upstreamURLs...),
+				c.JSON(newAPIError.StatusCode, gin.H{
+					"error": newAPIError.ToOpenAIError(upstreamURLs...),
 				})
 			}
 		}
@@ -285,16 +287,10 @@ func CountClaudeTokens(c *gin.Context) {
 	info := relaycommon.GenRelayInfoClaude(c, request)
 	inputTokens, err := service.CountRequestToken(c, request.GetTokenCountMeta(), info)
 	if err != nil {
-		statusCode := http.StatusInternalServerError
-		errType := "api_error"
-		if service.IsMediaInputError(err) {
-			statusCode = http.StatusBadRequest
-			errType = "invalid_request_error"
-		}
-		c.JSON(statusCode, gin.H{
+		c.JSON(http.StatusInternalServerError, gin.H{
 			"type": "error",
 			"error": gin.H{
-				"type":    errType,
+				"type":    "api_error",
 				"message": common.MessageWithRequestId(common.PublicError(err).Error(), c.GetString(common.RequestIdKey)),
 			},
 		})
@@ -846,6 +842,13 @@ func executeTaskSubmissionWith(
 	}
 	durable = true
 	requestplugin.TaskCreated(c)
+	if !immediateTerminal {
+		// The submit request already holds one concurrency slot (ConcurrencyGuard).
+		// Hand that slot to the persisted task instead of taking a second one, so
+		// a user at limit=1 cannot reject its own submission. A request that
+		// holds no slot transfers nothing (see docs/system_design.md D3).
+		service.AttachTaskConcurrencySlot(task.UserId, c.GetString(common.RequestIdKey), task.TaskID)
+	}
 	if immediateTerminal {
 		// Reported once settled, whatever the settlement did.
 		defer requestplugin.ReportTask(task)
@@ -957,30 +960,12 @@ func respondTaskError(c *gin.Context, taskErr *taskdto.TaskError) {
 	c.JSON(public.StatusCode, &public)
 }
 
-// taskSubmissionAPIError 将任务提交错误适配为共享 Relay 错误类型。
-// 若底层已携带 NewAPIError，直接保留其错误码、来源与重试/日志标记；
-// 其余本机拒绝保留为 ErrorTypeNewAPIError，避免被误归因为上游响应；
-// 传输层失败保留 ErrorCodeDoRequestFailed，其余上游失败走 ErrorCodeBadResponseStatusCode。
+// taskSubmissionAPIError adapts a task error for the shared relay error paths.
+// TaskError.Error is nil for many local rejections, so fall back to the message.
 func taskSubmissionAPIError(taskErr *taskdto.TaskError) *types.NewAPIError {
-	if taskErr == nil {
-		return nil
-	}
-	if apiErr, ok := errors.AsType[*types.NewAPIError](taskErr.Error); ok && apiErr != nil {
-		return apiErr
-	}
 	err := taskErr.Error
 	if err == nil {
 		err = errors.New(taskErr.Message)
-	}
-	if taskErr.LocalError {
-		code := types.ErrorCode(taskErr.Code)
-		if code == "" {
-			code = types.ErrorCodeInvalidRequest
-		}
-		return types.NewErrorWithStatusCode(err, code, taskErr.StatusCode)
-	}
-	if taskErr.Code == string(types.ErrorCodeDoRequestFailed) {
-		return types.NewErrorWithStatusCode(err, types.ErrorCodeDoRequestFailed, taskErr.StatusCode)
 	}
 	return types.NewOpenAIError(err, types.ErrorCodeBadResponseStatusCode, taskErr.StatusCode)
 }
@@ -990,12 +975,6 @@ func taskSubmissionAPIError(taskErr *taskdto.TaskError) *types.NewAPIError {
 func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int) service.PolicyDecision {
 	stop := service.PolicyDecision{Action: "stop", Source: "system"}
 	retry := service.PolicyDecision{Action: "retry", Reason: "retry_status_matched", Source: "system"}
-	skipRetry := false
-	if taskErr != nil {
-		if apiErr, ok := errors.AsType[*types.NewAPIError](taskErr.Error); ok && !types.IsChannelError(apiErr) && types.IsSkipRetryError(apiErr) {
-			skipRetry = true
-		}
-	}
 	switch {
 	case taskErr == nil:
 		stop.Reason = "request_completed"
@@ -1003,12 +982,6 @@ func decideTaskRetry(c *gin.Context, taskErr *taskdto.TaskError, retryTimes int)
 		stop.Reason = "task_accepted"
 	case requestplugin.Stopped(taskErr):
 		stop.Reason, stop.Source = "local_rejection", "plugin"
-	case skipRetry:
-		if taskErr.LocalError {
-			stop.Reason = "local_rejection"
-		} else {
-			stop.Reason = "non_retryable_error"
-		}
 	case service.ShouldSkipRetryAfterChannelAffinityFailure(c):
 		stop.Reason, stop.Source = "strict_session", "session_rule"
 		if source := service.RequestPolicy(c).SessionModeSource; source != "" {

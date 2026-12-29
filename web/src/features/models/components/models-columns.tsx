@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import type { ColumnDef } from '@tanstack/react-table'
+import { Pin } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -36,7 +37,6 @@ import {
 } from '@/features/model-pricing/api'
 import { modelPricingDisplay } from '@/features/model-pricing/pricing'
 import { ModelPriceCell } from '@/features/pricing/components/model-price-cell'
-import { withPluginPricing } from '@/features/pricing/lib/plugin-pricing'
 import { formatTimestampToDate } from '@/lib/format'
 import { getLobeIcon } from '@/lib/lobe-icon'
 
@@ -51,10 +51,18 @@ import { useModels } from './models-provider'
 
 const EMPTY_VENDORS: Vendor[] = []
 
+export type ModelPinColumnConfig = {
+  canPin: boolean
+  pinnedModels: string[]
+  isSaving?: boolean
+  onTogglePin: (modelName: string) => void
+}
+
 export function useModelsColumns(
   vendors: Vendor[] = EMPTY_VENDORS,
   pricing?: ModelPricingConfig,
-  pricingState?: 'loading' | 'error'
+  pricingState?: 'loading' | 'error',
+  pinConfig?: ModelPinColumnConfig
 ): ColumnDef<Model>[] {
   const { t } = useTranslation()
   const canPrice = useCanEditModelPricing()
@@ -127,6 +135,61 @@ export function useModelsColumns(
                     value={model.model_name}
                     className='size-6 shrink-0'
                   />
+                  {pinConfig?.canPin && model.name_rule === 0 && (
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <Button
+                            type='button'
+                            variant='ghost'
+                            size='sm'
+                            disabled={pinConfig.isSaving}
+                            onClick={() =>
+                              pinConfig.onTogglePin(model.model_name)
+                            }
+                            aria-pressed={pinConfig.pinnedModels.includes(
+                              model.model_name
+                            )}
+                            aria-label={
+                              pinConfig.pinnedModels.includes(model.model_name)
+                                ? t('Unpin model')
+                                : t('Pin model to Model Square')
+                            }
+                            className={
+                              pinConfig.pinnedModels.includes(model.model_name)
+                                ? 'h-5 shrink-0 gap-0.5 rounded-full border border-amber-400/55 bg-amber-500/18 px-1.5 text-[10px] font-semibold text-amber-700 hover:bg-amber-500/28 dark:text-amber-200'
+                                : 'text-muted-foreground hover:text-amber-600 dark:hover:text-amber-300 size-6 shrink-0 p-0'
+                            }
+                          >
+                            <Pin
+                              className={
+                                pinConfig.pinnedModels.includes(
+                                  model.model_name
+                                )
+                                  ? 'size-2.5 fill-amber-500 text-amber-500'
+                                  : 'size-3.5'
+                              }
+                            />
+                            {pinConfig.pinnedModels.includes(
+                              model.model_name
+                            ) && (
+                              <span className='tabular-nums'>
+                                #
+                                {pinConfig.pinnedModels.indexOf(
+                                  model.model_name
+                                ) + 1}
+                              </span>
+                            )}
+                          </Button>
+                        }
+                      />
+                      <TooltipContent className='text-xs'>
+                        {pinConfig.pinnedModels.includes(model.model_name)
+                          ? t('Unpin model')
+                          : t('Pin model to Model Square')}
+                      </TooltipContent>
+                    </Tooltip>
+                  )}
                 </div>
                 <div className='text-muted-foreground mt-1 flex min-w-0 items-center gap-2 text-xs'>
                   <span className='truncate' title={vendor?.name}>
@@ -177,13 +240,6 @@ export function useModelsColumns(
             )
           }
           const entry = priceMap.get(row.original.model_name)
-          const model = modelPricingDisplay(
-            entry ?? { model_name: row.original.model_name, effective: {} }
-          )
-          const overrides = entry?.plugin_variants?.filter(
-            (variant) =>
-              variant.configured && !variant.stale && variant.compatible
-          )
           return (
             <Button
               variant='ghost'
@@ -196,38 +252,16 @@ export function useModelsColumns(
                 setOpen('price-model')
               }}
             >
-              <span className='grid w-full min-w-0 gap-2'>
-                <span className='min-w-0'>
-                  {!!overrides?.length && (
-                    <span className='text-muted-foreground block text-xs'>
-                      {t('Default price')}
-                    </span>
-                  )}
-                  <ModelPriceCell
-                    model={model}
-                    options={{ tokenUnit: 'M' }}
-                    showExpression={false}
-                  />
-                </span>
-                {overrides?.map((variant) => (
-                  <span key={variant.plugin_key} className='min-w-0'>
-                    <span className='text-muted-foreground block truncate text-xs'>
-                      {variant.plugin_name || variant.plugin_key}
-                    </span>
-                    <ModelPriceCell
-                      model={withPluginPricing(model, {
-                        plugin_key: variant.plugin_key,
-                        plugin_name: variant.plugin_name,
-                        billing_expr: variant.effective,
-                        billing_usage_schema: variant.usage_schema,
-                        billing_usage_examples: variant.usage_examples,
-                      })}
-                      options={{ tokenUnit: 'M' }}
-                      showExpression={false}
-                    />
-                  </span>
-                ))}
-              </span>
+              <ModelPriceCell
+                model={modelPricingDisplay(
+                  entry ?? {
+                    model_name: row.original.model_name,
+                    effective: {},
+                  }
+                )}
+                options={{ tokenUnit: 'M' }}
+                showExpression={false}
+              />
             </Button>
           )
         },
@@ -409,5 +443,14 @@ export function useModelsColumns(
         meta: { mobileHidden: true },
       },
     ]
-  }, [t, canPrice, vendorMap, priceMap, pricingState, setCurrentRow, setOpen])
+  }, [
+    t,
+    canPrice,
+    vendorMap,
+    priceMap,
+    pricingState,
+    pinConfig,
+    setCurrentRow,
+    setOpen,
+  ])
 }

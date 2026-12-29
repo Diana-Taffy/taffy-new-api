@@ -218,6 +218,9 @@ func RunTaskPollingOnce(ctx context.Context, report func(processed, total int)) 
 				logger.LogError(ctx, common.LogText("Fix null task_id task error: %v", err))
 			} else {
 				logger.LogInfo(ctx, common.LogText("Fix null task_id task success: %v", nullTaskIds))
+				// The bulk update bypasses model.Task's CAS hook, so the slots of
+				// the failed tasks are returned here.
+				ReleaseTaskConcurrencySlots(nullTasks)
 				reportFailedTasks(nullTasks, "")
 			}
 		}
@@ -294,6 +297,9 @@ func updateBatchTasks(ctx context.Context, adaptor BatchTaskPollingAdaptor, chan
 		if err != nil {
 			common.SysLog(common.LogText("UpdateSunoTask error: %v", err))
 		} else {
+			// The bulk update bypasses model.Task's CAS hook, so the slots of the
+			// failed tasks are returned here.
+			ReleaseTaskConcurrencySlots(bulkFailedTasks(taskIds, taskM))
 			reportFailedTasks(bulkFailedTasks(taskIds, taskM), "Failed to get the channel information. Please contact the administrator")
 		}
 		return err
@@ -513,6 +519,9 @@ func updateVideoTasks(ctx context.Context, platform constant.TaskPlatform, chann
 		if errUpdate != nil {
 			common.SysLog(common.LogText("UpdateVideoTask error: %v", errUpdate))
 		} else {
+			// The bulk update bypasses model.Task's CAS hook, so the slots of the
+			// failed tasks are returned here.
+			ReleaseTaskConcurrencySlots(bulkFailedTasks(taskIds, taskM))
 			reportFailedTasks(bulkFailedTasks(taskIds, taskM), "Failed to get the channel information. Please contact the administrator")
 		}
 		return fmt.Errorf("CacheGetChannel failed: %w", err)

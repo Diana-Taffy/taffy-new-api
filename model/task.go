@@ -5,12 +5,14 @@ import (
 	"context"
 	"database/sql/driver"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
+	"github.com/QuantumNous/new-api/pkg/concurrency"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
 	commonRelay "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -299,6 +301,7 @@ type SyncTaskQueryParams struct {
 	StartTimestamp int64
 	EndTimestamp   int64
 	UserIDs        []int
+	VideoOnly      bool
 }
 
 func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) *Task {
@@ -352,9 +355,17 @@ func TaskGetAllUserTask(userId int, startIdx int, num int, queryParams SyncTaskQ
 	var tasks []*Task
 	var err error
 
-	// 初始化查询构建器
-	query := DB.Where("user_id = ?", userId)
+	// Task lists never render the persisted upstream snapshot; the dashboard
+	// loads media through the artifacts endpoint instead.
+	err = userTaskQuery(userId, queryParams).Omit("channel_id", "data").Order("id desc").Limit(num).Offset(startIdx).Find(&tasks).Error
+	if err != nil {
+		return nil
+	}
+	return tasks
+}
 
+func userTaskQuery(userId int, queryParams SyncTaskQueryParams) *gorm.DB {
+	query := DB.Model(&Task{}).Where("user_id = ?", userId)
 	if queryParams.TaskID != "" {
 		query = query.Where("task_id = ?", queryParams.TaskID)
 	}
@@ -375,15 +386,55 @@ func TaskGetAllUserTask(userId int, startIdx int, num int, queryParams SyncTaskQ
 		query = query.Where("submit_time <= ?", queryParams.EndTimestamp)
 	}
 
-	// 获取数据
-	// Task lists never render the persisted upstream snapshot; the dashboard
-	// loads media through the artifacts endpoint instead.
-	err = query.Omit("channel_id", "data").Order("id desc").Limit(num).Offset(startIdx).Find(&tasks).Error
-	if err != nil {
-		return nil
+	if queryParams.VideoOnly {
+		query = filterVideoTasks(query)
 	}
+	return query
+}
 
-	return tasks
+func filterVideoTasks(query *gorm.DB) *gorm.DB {
+	videoActions := []string{
+		constant.TaskActionImageToVideo, constant.TaskActionTextToVideo, constant.TaskActionFirstTailToVideo,
+		constant.TaskActionReferenceToVideo, constant.TaskActionRemix, "video_edit", "video_extension",
+		"textGenerate", "firstTailGenerate", "referenceGenerate", "remixGenerate",
+	}
+	// Some pre-plugin tasks did not record a submit path. The generic legacy
+	// action "generate" only identifies video on the former video adaptors.
+	legacyVideoPlatforms := []string{
+		strconv.Itoa(constant.ChannelTypeAli), strconv.Itoa(constant.ChannelTypeGemini),
+		strconv.Itoa(constant.ChannelTypeMiniMax), strconv.Itoa(constant.ChannelTypeVertexAi),
+		strconv.Itoa(constant.ChannelTypeVolcEngine), strconv.Itoa(constant.ChannelTypeKling),
+		strconv.Itoa(constant.ChannelTypeJimeng), strconv.Itoa(constant.ChannelTypeVidu),
+		strconv.Itoa(constant.ChannelTypeDoubaoVideo), strconv.Itoa(constant.ChannelTypeSora),
+		strconv.Itoa(constant.ChannelTypeOpenAI),
+	}
+	videoOnlyPlatforms := []string{
+		strconv.Itoa(constant.ChannelTypeKling), strconv.Itoa(constant.ChannelTypeJimeng),
+		strconv.Itoa(constant.ChannelTypeVidu), strconv.Itoa(constant.ChannelTypeSora),
+		"hailuo", "jimeng", "kling", "sora", "vidu",
+	}
+	videoSubmitPaths := []string{
+		"/v1/videos", "/v1/video/generations", "/v1/video_generation", "/v2/video_generation",
+		"/v1/videos/generations", "/v1/videos/edits", "/v1/videos/extensions",
+		"/v1/videos/text2video", "/v1/videos/image2video", "/kling/v1/videos/text2video", "/kling/v1/videos/image2video",
+		"/text-to-video/kling-4.0", "/image-to-video/kling-4.0", "/omni-video/kling-4.0",
+		"/ent/v2/text2video", "/ent/v2/img2video", "/ent/v2/start-end2video", "/ent/v2/reference2video",
+		"/api/v3/contents/generations/tasks", "/api/common/v3/submit_task_v2", "/jimeng/",
+		"/api/v1/services/aigc/video-generation/video-synthesis", "/api/v1/services/aigc/image2video/video-synthesis",
+		"/ali/api/v1/services/aigc/video-generation/video-synthesis", "/ali/api/v1/services/aigc/image2video/video-synthesis",
+	}
+	requestPath := "json_extract(private_data, '$.execution.request_path')"
+	switch {
+	case common.UsingMainDatabase(common.DatabaseTypeMySQL):
+		requestPath = "JSON_UNQUOTE(JSON_EXTRACT(private_data, '$.execution.request_path'))"
+	case common.UsingMainDatabase(common.DatabaseTypePostgreSQL):
+		requestPath = "(private_data #>> '{execution,request_path}')"
+	}
+	return query.
+		Where("COALESCE(platform, '') NOT IN ?", []string{string(constant.TaskPlatformSuno), "sunoapi", constant.TaskPlatformMidjourney}).
+		Where("(action IN ? OR "+requestPath+" IN ? OR "+requestPath+" LIKE ? OR "+
+			"(COALESCE("+requestPath+", '') = '' AND ((action = ? AND platform IN ?) OR (COALESCE(action, '') IN ? AND platform IN ?))))",
+			videoActions, videoSubmitPaths, "/v1/videos/%/remix", "generate", legacyVideoPlatforms, []string{"", "generate"}, videoOnlyPlatforms)
 }
 
 func TaskGetAllTasks(startIdx int, num int, queryParams SyncTaskQueryParams) []*Task {
@@ -633,7 +684,31 @@ func (t *Task) UpdateWithStatus(fromStatus TaskStatus) (bool, error) {
 	if result.Error != nil {
 		return false, result.Error
 	}
-	return result.RowsAffected > 0, nil
+	if result.RowsAffected == 0 {
+		return false, nil
+	}
+	if isTerminalTaskStatus(t.Status) && !isTerminalTaskStatus(fromStatus) {
+		releaseTaskConcurrencySlot(t)
+	}
+	return true, nil
+}
+
+// isTerminalTaskStatus reports whether a task status ends the task's lifetime.
+func isTerminalTaskStatus(status TaskStatus) bool {
+	return status == TaskStatusSuccess || status == TaskStatusFailure
+}
+
+// releaseTaskConcurrencySlot returns the concurrency slot held by a finished
+// task. UpdateWithStatus is the single CAS gate of every status transition, so
+// the slot is returned exactly once per task; concurrency.Release is a ZREM and
+// therefore harmless when it runs twice.
+func releaseTaskConcurrencySlot(task *Task) {
+	if task == nil || task.UserId <= 0 || task.TaskID == "" {
+		return
+	}
+	if err := concurrency.Release(task.UserId, concurrency.MemberTaskSuffix(task.TaskID)); err != nil {
+		common.SysError(common.LogText("release task concurrency slot failed user=%d task=%s err=%v", task.UserId, task.TaskID, err))
+	}
 }
 
 // TaskBulkUpdateByID performs an unconditional bulk UPDATE by primary key IDs.
@@ -693,28 +768,10 @@ func TaskCountAllTasks(queryParams SyncTaskQueryParams) int64 {
 // TaskCountAllUserTask returns total tasks for given user
 func TaskCountAllUserTask(userId int, queryParams SyncTaskQueryParams) int64 {
 	var total int64
-	query := DB.Model(&Task{}).Where("user_id = ?", userId)
-	if queryParams.TaskID != "" {
-		query = query.Where("task_id = ?", queryParams.TaskID)
-	}
-	if queryParams.Action != "" {
-		query = query.Where("action = ?", queryParams.Action)
-	}
-	if queryParams.Status != "" {
-		query = query.Where("status = ?", queryParams.Status)
-	}
-	if queryParams.Platform != "" {
-		query = query.Where("platform = ?", queryParams.Platform)
-	}
-	if queryParams.StartTimestamp != 0 {
-		query = query.Where("submit_time >= ?", queryParams.StartTimestamp)
-	}
-	if queryParams.EndTimestamp != 0 {
-		query = query.Where("submit_time <= ?", queryParams.EndTimestamp)
-	}
-	_ = query.Count(&total).Error
+	_ = userTaskQuery(userId, queryParams).Count(&total).Error
 	return total
 }
+
 func (t *Task) ToOpenAIVideo() *dto.OpenAIVideo {
 	openAIVideo := dto.NewOpenAIVideo()
 	openAIVideo.ID = t.TaskID

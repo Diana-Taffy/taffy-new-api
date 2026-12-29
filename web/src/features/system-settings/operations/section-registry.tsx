@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { SystemBehaviorSection } from '../general/system-behavior-section'
+import { AffiliateRebateSection } from './affiliate-rebate-section'
 import { EmailSettingsSection } from '../integrations/email-settings-section'
 import { MonitoringSettingsSection } from '../integrations/monitoring-settings-section'
 import { WorkerSettingsSection } from '../integrations/worker-settings-section'
@@ -36,6 +37,27 @@ const OPERATIONS_SECTIONS = [
           DefaultCollapseSidebar: settings.DefaultCollapseSidebar,
           DemoSiteEnabled: settings.DemoSiteEnabled,
           SelfUseModeEnabled: settings.SelfUseModeEnabled,
+        }}
+      />
+    ),
+  },
+  {
+    id: 'affiliate',
+    titleKey: 'Invitation rebates',
+    build: (settings: OperationsSettings) => (
+      <AffiliateRebateSection
+        defaultValues={{
+          AffRebateEnabled: Boolean(settings.AffRebateEnabled),
+          AffRebateRatio: Number(settings.AffRebateRatio ?? 5),
+          AffRebateFreezeDays: Number(settings.AffRebateFreezeDays ?? 7),
+          AffRebateRequirePaidInvitee: Boolean(
+            settings.AffRebateRequirePaidInvitee
+          ),
+          AffRebateDailyCapQuota: Number(settings.AffRebateDailyCapQuota ?? 0),
+          AffWithdrawMinQuota: Number(settings.AffWithdrawMinQuota ?? 0),
+          AffWithdrawMethods:
+            settings.AffWithdrawMethods || 'balance,alipay,wechat',
+          AffRebateEnabledAt: Number(settings.AffRebateEnabledAt ?? 0),
         }}
       />
     ),

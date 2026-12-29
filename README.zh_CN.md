@@ -2,9 +2,25 @@
 
 ![new-api](/web/public/logo.png)
 
-# New API
+# Taffy New API
 
-**连接模型、应用与 Agent 的 AI 网关**
+**基于 [QuantumNous/new-api](https://github.com/QuantumNous/new-api) 二次开发的增强版 AI 网关，内置无限画布、视频创作台与多项运营增强功能**
+
+> 🌐 **在线体验 / 演示站点**：[api.taffcloud.xyz](https://api.taffcloud.xyz)
+>
+> 🔗 **上游项目与集成开源致谢**：
+> - **[QuantumNous/new-api](https://github.com/QuantumNous/new-api)** — 核心 AI 网关框架（AGPL-3.0）
+> - **[basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)** — 内置「无限画布」创意工作流
+> - **[wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield)** — 内置「视频创作台」（OpenHiggsfield）
+
+### ✨ Taffy New API 主要二开特性
+
+- **内置无限画布（`/canvas`）**：集成 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)，支持本地参考素材落盘、全能参考模式、灵活时长与分辨率参数及 OpenAI-video 标准接口兼容。
+- **内置视频创作台（`/create`）**：集成 [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield)，提供统一提示词栏、多模型视频/图像生成、历史画廊与预览下载体验。
+- **模型广场与计费展示增强**：支持视频参考图/参考视频/参考音频数量、时长与提示词上限徽章，支持按次/按秒阶梯价清晰展示，并支持管理员一键**置顶推荐分组与置顶模型**（带流光金框高亮）。
+- **API 密钥分组置顶**：支持在「系统设置 → 分组设置」手动勾选置顶分组，API 密钥选择分组时置顶并带金光推荐高亮。
+- **钱包与兑换码运营能力**：新增钱包充值记录与管理员充值备注、多套餐并发订阅弹窗展示、以及**兑换码按批次限领**（同一批活动码限制每用户领取次数，不影响后续批次）。
+- **合规区域提示横幅**：在控制台与公开页面顶部提供区域使用提示横幅。
 
 <p align="center">
   <strong>简体中文</strong> |
@@ -246,8 +262,6 @@ docker compose logs -f new-api
 
 从[发布页](https://github.com/QuantumNous/new-api/releases)选择明确的镜像版本，阅读升级说明并先备份再升级。`latest` 会随发布构建变化；已有实例应按实际版本评估迁移与兼容性。
 
-**已有 Compose 部署**请在本地 `docker-compose.yml` 的 `new-api` 服务下补上 `stop_grace_period: 3m`。仅拉取新镜像不会更新此配置。首次重建时运行 `docker compose up -d --timeout 180 new-api`，给旧容器也预留 3 分钟，以便服务完成正在处理的请求并将剩余的批量更新写入数据库。
-
 <a id="development"></a>
 
 ## 开发与扩展
@@ -310,6 +324,9 @@ bun run dev -- --port 5173
 |------|------|
 | [One API](https://github.com/songquanpeng/one-api) | 原版项目基础 |
 | [Midjourney-Proxy](https://github.com/novicezk/midjourney-proxy) | Midjourney 接口支持 |
+| [QuantumNous/new-api](https://github.com/QuantumNous/new-api) | 上游 AI 网关核心框架（本仓库 Fork 自此项目） |
+| [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) | 内置「无限画布」前端与创意工作流来源 |
+| [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield) | 内置「视频创作台」（OpenHiggsfield）前端来源 |
 
 ### 配套工具
 

@@ -13,6 +13,8 @@ build
 logs
 web/dist
 web/node_modules
+# Staged output of the embedded infinite-canvas app (see `make build-canvas`).
+web/public/canvas-app
 .env
 one-api
 new-api

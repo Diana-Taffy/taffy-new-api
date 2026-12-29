@@ -38,6 +38,7 @@ export const subscriptionPlanSchema = z.object({
   allow_balance_pay: z.boolean().optional().default(true),
   allow_wallet_overflow: z.boolean().optional().default(true),
   max_purchase_per_user: z.number(),
+  max_concurrency: z.number().optional().default(0),
   total_amount: z.number(),
   upgrade_group: z.string().optional(),
   downgrade_group: z.string().optional(),
@@ -138,10 +139,22 @@ export interface SubscriptionResetResult {
 // Self Subscription Data (user-facing)
 // ============================================================================
 
+/**
+ * Concurrency allowance of the signed-in user, resolved from the day passes
+ * that are still valid. limit 0 means "not a concurrency plan" (unlimited).
+ */
+export interface SelfConcurrency {
+  limit: number
+  in_use: number
+  expire_at: number
+  enforced: boolean
+}
+
 export interface SelfSubscriptionData {
   billing_preference: string
   subscriptions: UserSubscriptionRecord[]
   all_subscriptions: UserSubscriptionRecord[]
+  concurrency?: SelfConcurrency
 }
 
 // ============================================================================

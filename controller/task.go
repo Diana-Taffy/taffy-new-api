@@ -430,10 +430,30 @@ func GetUserTask(c *gin.Context) {
 	userID := c.GetInt("id")
 	startTimestamp, _ := strconv.ParseInt(c.Query("start_timestamp"), 10, 64)
 	endTimestamp, _ := strconv.ParseInt(c.Query("end_timestamp"), 10, 64)
-	queryParams := model.SyncTaskQueryParams{Platform: constant.TaskPlatform(c.Query("platform")), TaskID: c.Query("task_id"), Status: c.Query("status"), Action: c.Query("action"), StartTimestamp: startTimestamp, EndTimestamp: endTimestamp}
+	queryParams := model.SyncTaskQueryParams{
+		Platform:       constant.TaskPlatform(c.Query("platform")),
+		TaskID:         c.Query("task_id"),
+		Status:         c.Query("status"),
+		Action:         c.Query("action"),
+		StartTimestamp: startTimestamp,
+		EndTimestamp:   endTimestamp,
+		VideoOnly:      c.Query("kind") == "video",
+	}
 	items := model.TaskGetAllUserTask(userID, pageInfo.GetStartIdx(), pageInfo.GetPageSize(), queryParams)
 	pageInfo.SetTotal(int(model.TaskCountAllUserTask(userID, queryParams)))
-	pageInfo.SetItems(tasksToDto(items, false, common.RoleCommonUser))
+	result := tasksToDto(items, false, common.RoleCommonUser)
+	if queryParams.VideoOnly {
+		for i, item := range result {
+			// 产物由鉴权接口提供，历史列表仅公开用户提交的模型名称和通用失败信息。
+			item.Properties = model.Properties{OriginModelName: items[i].Properties.OriginModelName}
+			item.ResultURL = ""
+			item.FailReason = ""
+			if item.Status == model.TaskStatusFailure {
+				item.FailReason = "Task failed"
+			}
+		}
+	}
+	pageInfo.SetItems(result)
 	common.ApiSuccess(c, pageInfo)
 }
 

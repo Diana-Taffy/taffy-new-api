@@ -27,6 +27,9 @@ export type GroupRatio = number | string | null | undefined
 export const AUTO_GROUP_FRAME_CLASS_NAME =
   'border-primary/40 relative overflow-visible border shadow-sm shadow-primary/10'
 
+export const PINNED_GROUP_FRAME_CLASS_NAME =
+  'relative overflow-visible border border-amber-400/65 bg-amber-500/[0.08] shadow-[0_0_16px_-3px_rgba(245,158,11,0.38)] dark:border-amber-400/55 dark:bg-amber-400/[0.08] dark:shadow-[0_0_18px_-3px_rgba(251,191,36,0.42)]'
+
 type AutoGroupFlowBorderProps = {
   shouldReduceMotion: boolean
   appearance?: 'default' | 'subtle'
@@ -43,6 +46,18 @@ export function AutoGroupFlowBorder(props: AutoGroupFlowBorderProps) {
         'auto-group-flow-border pointer-events-none absolute -inset-px',
         props.appearance === 'subtle' && 'auto-group-flow-border-subtle'
       )}
+    />
+  )
+}
+
+export function PinnedGroupGoldBorder(props: { shouldReduceMotion: boolean }) {
+  if (props.shouldReduceMotion) return null
+
+  return (
+    <span
+      aria-hidden='true'
+      data-pinned-group-gold-border='true'
+      className='pinned-group-gold-border pointer-events-none absolute -inset-px'
     />
   )
 }

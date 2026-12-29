@@ -28,6 +28,7 @@ import { useTopNavLinks } from '@/hooks/use-top-nav-links'
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
 import { Header } from './header'
+import { RegionNoticeBanner } from './region-notice-banner'
 import { SystemBrand } from './system-brand'
 import { TopNav } from './top-nav'
 
@@ -113,7 +114,7 @@ export function AppHeader({
 
   return (
     <Header>
-      <div className='@container/system-brand flex min-w-0 flex-1 items-center gap-1'>
+      <div className='flex shrink-0 items-center gap-1'>
         <SystemBrand variant='inline' />
         <SystemUpdateAction presentation='version' />
       </div>
@@ -121,6 +122,10 @@ export function AppHeader({
       {leftContent ? (
         <div className='ms-2 flex items-center'>{leftContent}</div>
       ) : null}
+
+      <div className='hidden min-w-0 flex-1 justify-center px-3 xl:flex'>
+        <RegionNoticeBanner />
+      </div>
 
       {rightContent ?? (
         <div className='ms-auto flex shrink-0 items-center gap-1 sm:gap-2'>

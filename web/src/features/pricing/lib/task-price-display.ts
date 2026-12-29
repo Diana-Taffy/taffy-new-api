@@ -48,12 +48,21 @@ export function taskPriceLabel(
   return resolveLocalizedText(localized, language) || field
 }
 
+const FALLBACK_VIDEO_INPUT_LABELS: Record<string, string> = {
+  none: 'No reference video',
+  video: 'With reference video',
+}
+
 export function taskEnumLabel(
   definition: BillingUsageFieldSchema | undefined,
   value: string,
   language: string
 ): string {
-  return taskPriceLabel(definition?.enumLabels?.[value], value, language)
+  const enumLabel =
+    definition?.enumLabels && Object.hasOwn(definition.enumLabels, value)
+      ? definition.enumLabels[value]
+      : undefined
+  return taskPriceLabel(enumLabel, value, language)
 }
 
 export function taskUsageUnitLabel(
@@ -73,13 +82,21 @@ export function taskPricingConditions(
 ): string {
   return conditions
     .map(({ field, value }) => {
-      const definition = schema?.[field]
+      const definition =
+        schema && Object.hasOwn(schema, field) ? schema[field] : undefined
       const label = taskPriceLabel(definition?.description, field, language)
       if (definition?.type === 'boolean') {
         return `${label}: ${value === 'true' ? t('Yes') : t('No')}`
       }
       const optionLabel = taskEnumLabel(definition, value, language)
-      return optionLabel !== value ? optionLabel : `${label}: ${optionLabel}`
+      if (optionLabel !== value) return optionLabel
+      if (
+        field === 'video_input' &&
+        Object.hasOwn(FALLBACK_VIDEO_INPUT_LABELS, value)
+      ) {
+        return t(FALLBACK_VIDEO_INPUT_LABELS[value])
+      }
+      return `${label}: ${optionLabel}`
     })
     .join(' · ')
 }

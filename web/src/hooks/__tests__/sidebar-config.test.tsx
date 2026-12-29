@@ -104,7 +104,7 @@ describe('security sidebar visibility', () => {
       result.current
         .find((group) => group.id === 'personal')
         ?.items.map((item) => item.title)
-    ).toEqual(['Wallet', 'Profile', 'Security & Access'])
+    ).toEqual(['Wallet', 'Invite & Earn', 'Profile', 'Security & Access'])
     expect(
       result.current
         .flatMap((group) => group.items)
@@ -199,6 +199,43 @@ describe('audit log sidebar entry', () => {
       .map((item) => item.title)
     expect(titles).not.toContain('Usage Logs')
     expect(titles).toContain('Audit Logs')
+  })
+})
+
+describe('video studio sidebar entry', () => {
+  it('shows the studio immediately after the canvas when legacy configs omit it', () => {
+    const { result } = sidebarFor(
+      { chat: { enabled: true, canvas: true } },
+      { chat: { enabled: true, canvas: true } }
+    )
+    const items =
+      result.current.find((group) => group.id === 'chat')?.items ?? []
+    const canvasIndex = items.findIndex((item) => item.url === '/canvas')
+    expect(canvasIndex).toBeGreaterThanOrEqual(0)
+    expect(items[canvasIndex + 1]).toMatchObject({ url: '/create' })
+  })
+
+  it('leaves the canvas visible when an admin saves the studio as hidden', () => {
+    const config = parseSidebarModulesAdmin('{"chat":{"canvas":true}}')
+    expect(config.chat.create).toBe(true)
+    config.chat.create = false
+
+    const saved = parseSidebarModulesAdmin(serializeSidebarModulesAdmin(config))
+    const { result } = sidebarFor(saved, { chat: { create: true } })
+    const urls = result.current
+      .find((group) => group.id === 'chat')
+      ?.items.map((item) => item.url)
+    expect(urls).toContain('/canvas')
+    expect(urls).not.toContain('/create')
+  })
+
+  it('allows a user to hide the studio without hiding the canvas', () => {
+    const { result } = sidebarFor(undefined, { chat: { create: false } })
+    const urls = result.current
+      .find((group) => group.id === 'chat')
+      ?.items.map((item) => item.url)
+    expect(urls).toContain('/canvas')
+    expect(urls).not.toContain('/create')
   })
 })
 

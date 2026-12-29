@@ -510,8 +510,8 @@ export function ModelMutateDrawer(props: {
                                 onChange={field.onChange}
                                 keyPlaceholder='endpoint_type'
                                 valuePlaceholder='{"path": "/v1/...", "method": "POST"}'
-                                keyLabel={t('Endpoint Type')}
-                                valueLabel={t('Configuration')}
+                                keyLabel='Endpoint Type'
+                                valueLabel='Configuration'
                                 valueType='any'
                                 emptyMessage={t(
                                   'No endpoints configured. Switch to JSON mode or add rows to define endpoints.'
@@ -527,6 +527,125 @@ export function ModelMutateDrawer(props: {
                           </FormItem>
                         )}
                       />
+                    </SideDrawerSection>
+
+                    {/* Video Parameter Limits */}
+                    <SideDrawerSection>
+                      <div className='space-y-1'>
+                        <h3 className='text-sm font-semibold'>
+                          {t('Video Parameter Limits (Optional)')}
+                        </h3>
+                        <p className='text-muted-foreground text-xs'>
+                          {t(
+                            'Shown as capability pills on the Model Square card. Leave blank to auto-parse from description; enter 0 for reference inputs to mark as unsupported.'
+                          )}
+                        </p>
+                      </div>
+
+                      <div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
+                        <FormField
+                          control={form.control}
+                          name='video_max_reference_images'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Max reference images')}</FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  inputMode='numeric'
+                                  placeholder='e.g. 30 (0 = unsupported)'
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name='video_max_reference_videos'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Max reference videos')}</FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  inputMode='numeric'
+                                  placeholder='e.g. 10 (0 = unsupported)'
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name='video_max_reference_audios'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Max reference audios')}</FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  inputMode='numeric'
+                                  placeholder='e.g. 10 (0 = unsupported)'
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name='video_min_seconds'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Min duration (s)')}</FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  inputMode='numeric'
+                                  placeholder='e.g. 4'
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name='video_max_seconds'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Max duration (s)')}</FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  inputMode='numeric'
+                                  placeholder='e.g. 30'
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name='video_max_prompt_length'
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>{t('Max prompt length')}</FormLabel>
+                              <FormControl>
+                                <Input
+                                  {...field}
+                                  inputMode='numeric'
+                                  placeholder='e.g. 18000'
+                                />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </div>
                     </SideDrawerSection>
 
                     {/* Status & Sync */}

@@ -32,18 +32,14 @@ import type { UserWalletData } from '../types'
 interface AffiliateRewardsCardProps {
   user: UserWalletData | null
   affiliateLink: string
-  onTransfer: () => void
+  /** Opens the invitation page, where rebates are withdrawn after review. */
+  onViewInvite: () => void
   complianceConfirmed?: boolean
   loading?: boolean
 }
 
-export function AffiliateRewardsCard({
-  user,
-  affiliateLink,
-  onTransfer,
-  complianceConfirmed = true,
-  loading,
-}: AffiliateRewardsCardProps) {
+export function AffiliateRewardsCard(props: AffiliateRewardsCardProps) {
+  const { user, affiliateLink, complianceConfirmed = true, loading } = props
   const { t } = useTranslation()
   if (loading) {
     return (
@@ -75,7 +71,7 @@ export function AffiliateRewardsCard({
             </h3>
             <p className='text-muted-foreground line-clamp-1 text-xs'>
               {t(
-                'Earn rewards when users join through your referral link. Transfer accumulated rewards to your balance anytime.'
+                'Earn rewards when users join through your referral link. Withdraw accumulated rewards after review.'
               )}
             </p>
           </div>
@@ -112,16 +108,14 @@ export function AffiliateRewardsCard({
             tooltip={t('Copy referral link')}
             aria-label={t('Copy referral link')}
           />
-          {hasRewards && (
-            <Button
-              onClick={onTransfer}
-              disabled={!complianceConfirmed}
-              className='h-9 shrink-0 px-3'
-              size='sm'
-            >
-              {t('Transfer to Balance')}
-            </Button>
-          )}
+          <Button
+            onClick={props.onViewInvite}
+            disabled={!complianceConfirmed}
+            className='h-9 shrink-0 px-3'
+            size='sm'
+          >
+            {hasRewards ? t('Withdraw rewards') : t('Invite & Earn')}
+          </Button>
         </div>
         {!complianceConfirmed ? (
           <p className='text-muted-foreground text-xs lg:col-span-3'>

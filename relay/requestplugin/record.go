@@ -39,7 +39,7 @@ func recorded(entry relaycommon.RequestPluginRecord) bool {
 // describeChanges lists the json.patch operations of effects as users read
 // them, the first 20 and the count of the rest. before and after are the
 // body around the effects; they tell array items from object members.
-func describeChanges(effects []requestpatch.Effect, before, after []byte, rawRead bool) ([]relaycommon.RequestPluginChange, int) {
+func describeChanges(effects []requestpatch.Effect, before, after []byte) ([]relaycommon.RequestPluginChange, int) {
 	var changes []relaycommon.RequestPluginChange
 	more := 0
 	for _, effect := range effects {
@@ -59,7 +59,7 @@ func describeChanges(effects []requestpatch.Effect, before, after []byte, rawRea
 			case "move", "copy":
 				change.From = dottedPath(op.From, before, after)
 			case "add", "replace":
-				describeValue(&change, op.Value, rawRead)
+				describeValue(&change, op.Value)
 			}
 			changes = append(changes, change)
 		}
@@ -67,12 +67,13 @@ func describeChanges(effects []requestpatch.Effect, before, after []byte, rawRea
 	return changes, more
 }
 
-// Even short strings may contain a media payload after utils.mediaRead.
-func describeValue(change *relaycommon.RequestPluginChange, raw []byte, rawRead bool) {
+// describeValue shows a short scalar new value as it is, and only the type
+// and length of any other.
+func describeValue(change *relaycommon.RequestPluginChange, raw []byte) {
 	value := gjson.ParseBytes(raw)
 	length := 0
 	switch {
-	case !rawRead && value.Type == gjson.String && utf8.RuneCountInString(value.Str) <= maxRecordValueRunes,
+	case value.Type == gjson.String && utf8.RuneCountInString(value.Str) <= maxRecordValueRunes,
 		value.Type == gjson.Number, value.Type == gjson.True, value.Type == gjson.False, value.Type == gjson.Null:
 		change.Value = append([]byte(nil), value.Raw...)
 		return

@@ -1,7 +1,6 @@
 package common
 
 import (
-	"context"
 	crand "crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -26,22 +25,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/pkg/errors"
 )
-
-// WaitForShutdown waits for a shutdown participant to finish. Prefer completion
-// if the deadline and the closed channel are both observable.
-func WaitForShutdown(ctx context.Context, done <-chan struct{}) error {
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		select {
-		case <-done:
-			return nil
-		default:
-			return ctx.Err()
-		}
-	}
-}
 
 func OpenBrowser(url string) {
 	var err error

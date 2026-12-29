@@ -740,8 +740,32 @@ For commercial licensing, please contact support@quantumnous.com
   animation-duration: 3s;
 }
 
+.pinned-group-gold-border {
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--auto-group-flow-angle),
+    rgba(245, 158, 11, 0.22) 0deg,
+    rgba(245, 158, 11, 0.16) 210deg,
+    rgba(251, 191, 36, 0.72) 285deg,
+    rgba(254, 240, 138, 1) 332deg,
+    rgba(245, 158, 11, 0.88) 352deg,
+    rgba(245, 158, 11, 0.22) 360deg
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: auto-group-flow-border-travel 3.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .auto-group-flow-border {
+  .auto-group-flow-border,
+  .pinned-group-gold-border {
     display: none;
   }
 }

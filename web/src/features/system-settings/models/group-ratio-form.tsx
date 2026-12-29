@@ -71,6 +71,7 @@ type GroupFormValues = {
   UserUsableGroups: string
   GroupGroupRatio: string
   AutoGroups: string
+  PinnedGroups: string
   MaxTokenAutoGroups: number
   DefaultUseAutoGroup: boolean
   GroupSpecialUsableGroup: string
@@ -172,6 +173,7 @@ export const GroupRatioForm = memo(function GroupRatioForm({
             userUsableGroups={values.UserUsableGroups ?? ''}
             groupGroupRatio={values.GroupGroupRatio ?? ''}
             autoGroups={values.AutoGroups ?? ''}
+            pinnedGroups={values.PinnedGroups ?? '[]'}
             maxTokenAutoGroupsField={
               <FormField
                 control={form.control}
@@ -329,6 +331,32 @@ export const GroupRatioForm = memo(function GroupRatioForm({
                     {`{ targetGroup: ratio }`}{' '}
                     {t(
                       'to override billing when a user in one group uses a token of another group.'
+                    )}
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name='PinnedGroups'
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>{t('Pinned recommended groups')}</FormLabel>
+                  <FormControl>
+                    <JsonCodeEditor
+                      value={field.value ?? '[]'}
+                      onChange={field.onChange}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      textareaRef={field.ref}
+                      heightClassName='h-32 min-h-32 max-h-32'
+                    />
+                  </FormControl>
+                  <FormDescription>
+                    {t(
+                      'JSON array of group names pinned to the top of the API key group selector with a golden highlight.'
                     )}
                   </FormDescription>
                   <FormMessage />

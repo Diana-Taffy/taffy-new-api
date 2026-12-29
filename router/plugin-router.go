@@ -159,11 +159,24 @@ func productionPluginRouteHandlers(generation *jsplugin.RoutingGeneration, group
 		pinRoute,
 		middleware.NativeRouteCredential(keys...),
 		middleware.TokenAuth(),
+		concurrencyGuardForRouteType(binding.Route.Type),
 		middleware.SystemPerformanceCheck(),
 		middleware.ModelRequestRateLimit(),
 		middleware.PrepareTaskPluginRoute(),
 		middleware.Distribute(),
 		controller.RelayTask,
+	}
+}
+
+// concurrencyGuardForRouteType decides whether a plugin-declared route starts an
+// inference. Submit and dynamic routes do (they may create a task), query routes
+// only read one and must not consume a concurrency slot.
+func concurrencyGuardForRouteType(routeType jsplugin.RouteType) gin.HandlerFunc {
+	switch routeType {
+	case jsplugin.RouteTypeSubmit, jsplugin.RouteTypeDynamic:
+		return middleware.ConcurrencyGuard()
+	default:
+		return func(c *gin.Context) { c.Next() }
 	}
 }
 

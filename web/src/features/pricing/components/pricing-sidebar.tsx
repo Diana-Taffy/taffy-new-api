@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { ChevronDown, RotateCcw } from 'lucide-react'
+import { ChevronDown, RotateCcw, Sparkles } from 'lucide-react'
 import { memo, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -37,7 +37,7 @@ import {
   getEndpointTypeLabels,
   getQuotaTypeLabels,
 } from '../constants'
-import { filterByGroup, getModelQuotaType, parseTags } from '../lib/filters'
+import { getModelQuotaType, parseTags } from '../lib/filters'
 import type { PricingModel, PricingVendor } from '../types'
 
 type FilterOption = {
@@ -46,6 +46,7 @@ type FilterOption = {
   count?: number
   suffix?: string
   icon?: ReactNode
+  pinned?: boolean
 }
 
 type FilterSectionProps = {
@@ -68,6 +69,7 @@ export interface PricingSidebarProps {
   onTagChange: (value: string) => void
   vendors: PricingVendor[]
   groups: string[]
+  pinnedGroups?: string[]
   groupRatios?: Record<string, number>
   tags: string[]
   models: PricingModel[]
@@ -89,6 +91,7 @@ function FilterChip(props: {
   active: boolean
   onClick: () => void
 }) {
+  const isPinned = props.option.pinned === true
   return (
     <Button
       type='button'
@@ -96,7 +99,16 @@ function FilterChip(props: {
       size='sm'
       onClick={props.onClick}
       aria-pressed={props.active}
-      className='h-auto max-w-full gap-1.5 px-2 py-1 text-xs'
+      data-pinned-group-chip={isPinned ? 'true' : undefined}
+      className={cn(
+        'h-auto max-w-full gap-1.5 px-2 py-1 text-xs',
+        isPinned &&
+          !props.active &&
+          'border-amber-400/65 bg-amber-500/10 text-amber-900 shadow-[0_0_12px_-3px_rgba(245,158,11,0.38)] hover:bg-amber-500/18 dark:border-amber-400/55 dark:bg-amber-400/12 dark:text-amber-100',
+        isPinned &&
+          props.active &&
+          'border-amber-400 bg-amber-500/22 text-amber-950 ring-1 ring-amber-400/50 dark:bg-amber-400/25 dark:text-amber-50'
+      )}
       title={props.option.label}
     >
       {props.option.icon && (
@@ -109,7 +121,10 @@ function FilterChip(props: {
             'rounded-md px-1.5 py-0.5 text-[12px]',
             props.active
               ? 'bg-background text-foreground'
-              : 'bg-muted text-muted-foreground'
+              : 'bg-muted text-muted-foreground',
+            isPinned &&
+              !props.active &&
+              'bg-amber-500/15 text-amber-800 dark:text-amber-200'
           )}
         >
           {props.option.suffix ?? props.option.count}
@@ -155,6 +170,7 @@ export const PricingSidebar = memo(function PricingSidebar(
     const vendors = new Map<string, number>()
     const tags = new Map<string, number>()
     const endpoints = new Map<string, number>()
+    const quotas = { token: 0, request: 0, task: 0 }
     for (const model of props.models) {
       if (model.vendor_name) {
         vendors.set(
@@ -170,18 +186,11 @@ export const PricingSidebar = memo(function PricingSidebar(
       for (const endpoint of new Set(model.supported_endpoint_types ?? [])) {
         endpoints.set(endpoint, (endpoints.get(endpoint) ?? 0) + 1)
       }
+      const quotaType = getModelQuotaType(model)
+      if (quotaType) quotas[quotaType]++
     }
-    return { vendors, tags, endpoints }
+    return { vendors, tags, endpoints, quotas }
   }, [props.models])
-  const quotas = useMemo(() => {
-    const models = filterByGroup(props.models, props.groupFilter)
-    const totals = { all: models.length, token: 0, request: 0, task: 0 }
-    for (const model of models) {
-      const type = getModelQuotaType(model, props.groupFilter)
-      if (type) totals[type]++
-    }
-    return totals
-  }, [props.models, props.groupFilter])
   const quotaTypeLabels = getQuotaTypeLabels(t)
   const endpointTypeLabels = getEndpointTypeLabels(t)
 
@@ -201,38 +210,50 @@ export const PricingSidebar = memo(function PricingSidebar(
       .filter((vendor) => vendor.count > 0),
   ]
 
+  const pinnedGroupSet = useMemo(
+    () => new Set(props.pinnedGroups ?? []),
+    [props.pinnedGroups]
+  )
+
   const groupOptions: FilterOption[] = [
     {
       value: FILTER_ALL,
       label: t('All Groups'),
     },
-    ...props.groups.map((group) => ({
-      value: group,
-      label: group,
-      suffix: formatGroupRatio(props.groupRatios?.[group]),
-    })),
+    ...props.groups.map((group) => {
+      const isPinned = pinnedGroupSet.has(group)
+      return {
+        value: group,
+        label: group,
+        suffix: formatGroupRatio(props.groupRatios?.[group]),
+        pinned: isPinned,
+        icon: isPinned ? (
+          <Sparkles className='size-3 text-amber-500 dark:text-amber-300' />
+        ) : undefined,
+      }
+    }),
   ]
 
   const quotaOptions: FilterOption[] = [
     {
       value: QUOTA_TYPES.ALL,
       label: quotaTypeLabels[QUOTA_TYPES.ALL],
-      count: quotas.all,
+      count: props.models.length,
     },
     {
       value: QUOTA_TYPES.TOKEN,
       label: quotaTypeLabels[QUOTA_TYPES.TOKEN],
-      count: quotas.token,
+      count: counts.quotas.token,
     },
     {
       value: QUOTA_TYPES.REQUEST,
       label: quotaTypeLabels[QUOTA_TYPES.REQUEST],
-      count: quotas.request,
+      count: counts.quotas.request,
     },
     {
       value: QUOTA_TYPES.TASK,
       label: quotaTypeLabels[QUOTA_TYPES.TASK],
-      count: quotas.task,
+      count: counts.quotas.task,
     },
   ]
 

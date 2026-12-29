@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Crown, RefreshCw, Sparkles, Check } from 'lucide-react'
+import { Crown, Gauge, RefreshCw, Sparkles, Check } from 'lucide-react'
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -52,11 +52,16 @@ import {
 } from '@/features/subscriptions/api'
 import { SubscriptionPurchaseDialog } from '@/features/subscriptions/components/dialogs/subscription-purchase-dialog'
 import { formatDuration, formatResetPeriod } from '@/features/subscriptions/lib'
+import {
+  EMPTY_SELF_CONCURRENCY,
+  readSelfConcurrency,
+  type SelfConcurrency,
+} from '@/features/subscriptions/lib/concurrency'
 import type {
   PlanRecord,
   UserSubscriptionRecord,
 } from '@/features/subscriptions/types'
-import { formatQuota } from '@/lib/format'
+import { formatQuota, formatTimestamp } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { requireServerSuccess } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
@@ -111,6 +116,9 @@ export function SubscriptionPlansCard({
   >([])
   const [billingPreference, setBillingPreference] =
     useState('subscription_first')
+  const [concurrency, setConcurrency] = useState<SelfConcurrency>(
+    EMPTY_SELF_CONCURRENCY
+  )
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -147,6 +155,7 @@ export function SubscriptionPlansCard({
         )
         setActiveSubscriptions(res.data.subscriptions || [])
         setAllSubscriptions(res.data.all_subscriptions || [])
+        setConcurrency(readSelfConcurrency(res.data))
       }
     } catch (error) {
       handleServerError(error)
@@ -198,15 +207,52 @@ export function SubscriptionPlansCard({
     billingPreference === 'subscription_first' ||
     billingPreference === 'subscription_only'
 
+  // A concurrency plan (day pass / add-on pack) is limited by the passes held
+  // at the same time, so an expired one must not block a new purchase. Plain
+  // plans keep the historical count the backend applies to them.
+  const planConcurrencyMap = useMemo(() => {
+    const map = new Map<number, number>()
+    for (const record of plans) {
+      const planId = record?.plan?.id
+      if (!planId) continue
+      map.set(planId, Number(record.plan.max_concurrency || 0))
+    }
+    return map
+  }, [plans])
+
   const planPurchaseCountMap = useMemo(() => {
     const map = new Map<number, number>()
+    const now = Date.now() / 1000
     for (const sub of allSubscriptions) {
       const planId = sub?.subscription?.plan_id
       if (!planId) continue
+      const isConcurrencyPlan = (planConcurrencyMap.get(planId) || 0) >= 1
+      if (isConcurrencyPlan) {
+        const subscription = sub.subscription
+        const stillValid =
+          subscription.status === 'active' &&
+          Number(subscription.end_time || 0) > now
+        if (!stillValid) continue
+      }
       map.set(planId, (map.get(planId) || 0) + 1)
     }
     return map
-  }, [allSubscriptions])
+  }, [allSubscriptions, planConcurrencyMap])
+
+  // The plan offered in the "no day pass yet" state: the cheapest one that
+  // grants a slot at all.
+  const entryConcurrencyPlan = useMemo(() => {
+    const candidates = plans.filter(
+      (record) => Number(record?.plan?.max_concurrency || 0) >= 1
+    )
+    if (candidates.length === 0) return null
+    return candidates.reduce((cheapest, candidate) =>
+      Number(candidate.plan.price_amount || 0) <
+      Number(cheapest.plan.price_amount || 0)
+        ? candidate
+        : cheapest
+    )
+  }, [plans])
 
   useEffect(() => {
     onAvailabilityChange?.(isAvailable)
@@ -269,7 +315,7 @@ export function SubscriptionPlansCard({
         contentClassName='space-y-4 sm:space-y-5'
       >
         {/* My subscriptions & billing preference */}
-        <div className='rounded-xl border p-3 sm:p-4'>
+        <div className='rounded-xl border p-3 sm:p-4' id='wallet-my-subscriptions'>
           <div className='flex flex-wrap items-center justify-between gap-2.5 sm:gap-3'>
             <div className='flex min-w-0 flex-wrap items-center gap-2'>
               <span className='text-sm font-medium'>
@@ -378,6 +424,57 @@ export function SubscriptionPlansCard({
                 />
               </Button>
             </div>
+          </div>
+
+          {/* Day pass concurrency: one pool shared by in-flight requests and
+              running tasks. Rendered even without a pass so the empty state can
+              point at the cheapest plan that grants a slot. */}
+          <div className='mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed p-2.5 text-xs sm:mt-3'>
+            <span className='flex items-center gap-1.5 font-medium'>
+              <Gauge className='h-3.5 w-3.5' />
+              {t('Concurrent Requests')}
+            </span>
+            {concurrency.limit > 0 ? (
+              <span className='text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1'>
+                <span>
+                  {t('Current usage: {{inUse}} / {{limit}}', {
+                    inUse: concurrency.in_use,
+                    limit: concurrency.limit,
+                  })}
+                </span>
+                {concurrency.expire_at > 0 && (
+                  <>
+                    <span className='text-muted-foreground/30'>·</span>
+                    <span>
+                      {t('Concurrency allowance expires on {{date}}', {
+                        date: formatTimestamp(concurrency.expire_at),
+                      })}
+                    </span>
+                  </>
+                )}
+              </span>
+            ) : (
+              <span className='text-muted-foreground flex flex-wrap items-center gap-2'>
+                <span>
+                  {t(
+                    'No day pass yet. Buy one to run several tasks at the same time.'
+                  )}
+                </span>
+                {entryConcurrencyPlan && (
+                  <Button
+                    variant='outline'
+                    size='sm'
+                    className='h-7'
+                    onClick={() => {
+                      setSelectedPlan(entryConcurrencyPlan)
+                      setPurchaseOpen(true)
+                    }}
+                  >
+                    {t('Subscribe Now')}
+                  </Button>
+                )}
+              </span>
+            )}
           </div>
 
           {disablePref && isSubPref && (
@@ -534,15 +631,25 @@ export function SubscriptionPlansCard({
               const limit = Number(plan.max_purchase_per_user || 0)
               const count = planPurchaseCountMap.get(plan.id) || 0
               const reached = limit > 0 && count >= limit
+              const maxConcurrency = Number(plan.max_concurrency || 0)
+              // A concurrency plan is sold on its slots: "unlimited quota" alone
+              // reads like every task can run at once, which is exactly wrong.
+              let quotaBenefit: string | null = null
+              if (totalAmount > 0) {
+                quotaBenefit = `${t('Total Quota')}: ${formatQuota(totalAmount)}`
+              } else if (maxConcurrency <= 0) {
+                quotaBenefit = `${t('Total Quota')}: ${t('Unlimited')}`
+              }
 
               const benefits = [
                 `${t('Validity Period')}: ${formatDuration(plan, t)}`,
+                maxConcurrency > 0
+                  ? t('{{n}} concurrent', { n: maxConcurrency })
+                  : null,
                 formatResetPeriod(plan, t) !== t('No Reset')
                   ? `${t('Quota Reset')}: ${formatResetPeriod(plan, t)}`
                   : null,
-                totalAmount > 0
-                  ? `${t('Total Quota')}: ${formatQuota(totalAmount)}`
-                  : `${t('Total Quota')}: ${t('Unlimited')}`,
+                quotaBenefit,
                 limit > 0 ? `${t('Purchase Limit')}: ${limit}` : null,
                 plan.upgrade_group
                   ? `${t('Upgrade Group')}: ${plan.upgrade_group}`

@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
@@ -70,6 +71,7 @@ func GetSubscriptionSelf(c *gin.Context) {
 		"billing_preference": pref,
 		"subscriptions":      activeSubscriptions, // all active subscriptions
 		"all_subscriptions":  allSubscriptions,    // all subscriptions including expired
+		"concurrency":        service.GetConcurrencyStatus(userId),
 	})
 }
 
@@ -180,6 +182,10 @@ func AdminCreateSubscriptionPlan(c *gin.Context) {
 		common.ApiErrorT(c, "Purchase limit cannot be negative")
 		return
 	}
+	if req.Plan.MaxConcurrency < 0 {
+		common.ApiErrorT(c, "Concurrency limit cannot be negative")
+		return
+	}
 	if req.Plan.TotalAmount < 0 {
 		common.ApiErrorT(c, "Total quota cannot be negative")
 		return
@@ -254,6 +260,10 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 		common.ApiErrorT(c, "Purchase limit cannot be negative")
 		return
 	}
+	if req.Plan.MaxConcurrency < 0 {
+		common.ApiErrorT(c, "Concurrency limit cannot be negative")
+		return
+	}
 	if req.Plan.TotalAmount < 0 {
 		common.ApiErrorT(c, "Total quota cannot be negative")
 		return
@@ -279,7 +289,10 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 	}
 
 	err := model.DB.Transaction(func(tx *gorm.DB) error {
-		// update plan (allow zero values updates with map)
+		// update plan (allow zero values updates with map).
+		// max_concurrency is written here on purpose: Updates(struct) skips the
+		// zero value, which would make a concurrency plan impossible to turn back
+		// into a plain plan.
 		updateMap := map[string]any{
 			"title":                      req.Plan.Title,
 			"subtitle":                   req.Plan.Subtitle,
@@ -294,6 +307,7 @@ func AdminUpdateSubscriptionPlan(c *gin.Context) {
 			"creem_product_id":           req.Plan.CreemProductId,
 			"waffo_pancake_product_id":   req.Plan.WaffoPancakeProductId,
 			"max_purchase_per_user":      req.Plan.MaxPurchasePerUser,
+			"max_concurrency":            req.Plan.MaxConcurrency,
 			"total_amount":               req.Plan.TotalAmount,
 			"upgrade_group":              req.Plan.UpgradeGroup,
 			"downgrade_group":            req.Plan.DowngradeGroup,

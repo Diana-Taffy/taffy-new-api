@@ -76,10 +76,46 @@ export function useRedemptionsColumns(): ColumnDef<Redemption>[] {
       accessorKey: 'name',
       header: t('Name'),
       meta: { mobileTitle: true },
-      cell: ({ row }) => (
-        <span className='font-medium'>{row.getValue('name')}</span>
-      ),
-      size: 180,
+      cell: ({ row }) => {
+        const redemption = row.original
+        const maxUses = redemption.max_uses_per_user ?? 0
+        return (
+          <div className='flex flex-col gap-1'>
+            <span className='font-medium'>{row.getValue('name')}</span>
+            {maxUses > 0 && (
+              <div className='flex flex-wrap items-center gap-1.5'>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <span className='inline-flex cursor-help items-center rounded-md bg-amber-500/12 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300'>
+                        {t('Max {{count}}/user', { count: maxUses })}
+                      </span>
+                    }
+                  />
+                  <TooltipContent>
+                    <div className='space-y-0.5 text-xs'>
+                      <div>
+                        {t('Max {{count}} per user', { count: maxUses })}
+                      </div>
+                      {redemption.batch_id && (
+                        <div className='font-mono opacity-85'>
+                          {t('Batch ID')}: {redemption.batch_id}
+                        </div>
+                      )}
+                    </div>
+                  </TooltipContent>
+                </Tooltip>
+                {redemption.batch_id && (
+                  <span className='text-muted-foreground font-mono text-[11px]'>
+                    {redemption.batch_id}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )
+      },
+      size: 220,
     },
     {
       accessorKey: 'status',

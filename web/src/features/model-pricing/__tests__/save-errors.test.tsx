@@ -93,7 +93,7 @@ it.each([200, 400])(
         }
       }
       if (
-        config.method === 'post' &&
+        config.method === 'patch' &&
         config.url === '/api/option/model_pricing'
       ) {
         requests.push(config.data)

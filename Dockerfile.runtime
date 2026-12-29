@@ -1,0 +1,10 @@
+# 运行时镜像：复用本地已有的自定义基础镜像（含 CA 证书、tzdata、/data 工作目录），
+# 只替换编译好的 linux/amd64 二进制。用于 Docker Hub 不可达时快速出镜像。
+FROM new-api-custom:rc40-20261003-video-pricing
+
+COPY new-api-linux /new-api
+RUN chmod 0755 /new-api
+
+EXPOSE 3000
+WORKDIR /data
+ENTRYPOINT ["/new-api"]

@@ -96,6 +96,16 @@ export function SidebarModulesSection({
         title: t('Chat'),
         description: t('Access previous conversations and start new ones.'),
       },
+      canvas: {
+        title: t('Infinite Canvas'),
+        description: t(
+          'Generate and remix images, video, and text on an infinite canvas.'
+        ),
+      },
+      create: {
+        title: t('Video Studio'),
+        description: t('Create videos from prompts and reference media.'),
+      },
     },
     console: {
       detail: {
@@ -127,6 +137,10 @@ export function SidebarModulesSection({
       topup: {
         title: t('Wallet'),
         description: t('Top up balance and view billing history.'),
+      },
+      invite: {
+        title: t('Invite & Earn'),
+        description: t('Invitation links, rebates, and withdrawals.'),
       },
       personal: {
         title: t('Profile'),
@@ -161,6 +175,10 @@ export function SidebarModulesSection({
       subscription: {
         title: t('Subscription Management'),
         description: t('Manage subscription plans and pricing.'),
+      },
+      aff_withdrawal: {
+        title: t('Withdrawal review'),
+        description: t('Review invitation rebate withdrawals and rebates.'),
       },
     },
   }

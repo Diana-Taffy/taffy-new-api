@@ -37,6 +37,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { defaultTopNavLinks } from '../config/top-nav.config'
 import type { TopNavLink } from '../types'
 import { HeaderLogo } from './header-logo'
+import { RegionNoticeBanner } from './region-notice-banner'
 
 const AUTH_PROMPT_SECONDS = 5
 
@@ -347,6 +348,11 @@ export function PublicHeader(props: PublicHeaderProps) {
               </Button>
             </div>
           </nav>
+          {!scrolled && (
+            <div className='pointer-events-none hidden justify-center pt-0.5 md:flex'>
+              <RegionNoticeBanner className='pointer-events-auto' />
+            </div>
+          )}
         </div>
       </header>
 

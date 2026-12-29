@@ -21,6 +21,7 @@ import axios from 'axios'
 import { t } from 'i18next'
 
 import { publishAuthSessionEvent } from '@/lib/auth-session-sync'
+import { clearPlatformInjectedCanvasChannels } from '@/lib/canvas-app-storage'
 import { hasSessionHint } from '@/lib/session-hint'
 import {
   useAuthStore,
@@ -151,7 +152,17 @@ export function applyAuthBundle(
   bundle: AuthBundle,
   synchronizeTabs = true
 ): void {
-  const previousSID = useAuthStore.getState().auth.session?.sid
+  const prevAuth = useAuthStore.getState().auth
+  const previousSID = prevAuth.session?.sid
+  const previousUserId = prevAuth.user?.id
+  // Clear user-scoped canvas & video-studio localStorage when switching accounts
+  // or establishing a fresh login session on a shared browser.
+  if (
+    (previousUserId !== undefined && previousUserId !== bundle.user.id) ||
+    (synchronizeTabs && previousSID !== bundle.session.sid)
+  ) {
+    clearPlatformInjectedCanvasChannels()
+  }
   authEpoch += 1
   useAuthStore.getState().auth.setBundle(bundle)
   if (synchronizeTabs && previousSID !== bundle.session.sid) {
@@ -191,6 +202,9 @@ export function clearAuthentication(
   const sid = useAuthStore.getState().auth.session?.sid
   authEpoch += 1
   useAuthStore.getState().auth.reset(bootstrapState)
+  // The embedded canvas stores the API key handed to it by this console in local
+  // storage. Signing out (or an account switch) must not leave it on a shared computer.
+  clearPlatformInjectedCanvasChannels()
   if (synchronizeTabs && sid) {
     publishAuthSessionEvent('signed_out', sid)
   }

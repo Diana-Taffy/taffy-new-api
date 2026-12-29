@@ -41,8 +41,6 @@ export const TIME_FUNCTIONS = [
   'day',
 ] as const
 export type TimeFunction = (typeof TIME_FUNCTIONS)[number]
-// Calendar predicates also depend on the clock, but have no numeric range.
-export const CLOCK_FUNCTIONS: readonly string[] = [...TIME_FUNCTIONS, 'holiday']
 export const BILLING_FUNCTIONS: Readonly<Record<string, number>> = {
   tier: 2,
   fixed: 1,
@@ -55,7 +53,6 @@ export const BILLING_FUNCTIONS: Readonly<Record<string, number>> = {
   weekday: 1,
   month: 1,
   day: 1,
-  holiday: 1,
   min: 2,
   max: 2,
   abs: 1,

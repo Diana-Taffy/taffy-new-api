@@ -14,6 +14,9 @@ import (
 
 func SetRouter(router *gin.Engine, assets WebAssets) {
 	SetApiRouter(router)
+	// Public reference assets: registered before the web router so a stored asset is served
+	// directly instead of falling through to the SPA handler.
+	SetCanvasAssetRouter(router)
 	SetDashboardRouter(router)
 	SetRelayRouter(router)
 	SetTaskPluginProtocolRouter(router)

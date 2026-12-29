@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
+	"github.com/QuantumNous/new-api/setting/aff_setting"
 	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/QuantumNous/new-api/setting/console_setting"
 	"github.com/QuantumNous/new-api/setting/model_setting"
@@ -201,7 +202,45 @@ func UpdateOption(c *gin.Context) {
 	default:
 		option.Value = fmt.Sprintf("%v", option.Value)
 	}
+	// Invitation rebate options are validated here so a bad value is rejected
+	// instead of being silently clamped in the runtime accessor.
+	optionValue, _ := option.Value.(string)
 	switch option.Key {
+	case aff_setting.OptionKeyRebateEnabledAt:
+		common.ApiErrorT(c, "The rebate start time is managed automatically")
+		return
+	case aff_setting.OptionKeyRebateEnabled, aff_setting.OptionKeyRequirePaidInvitee:
+		if optionValue != "true" && optionValue != "false" {
+			common.ApiErrorT(c, "Invalid parameters")
+			return
+		}
+	case aff_setting.OptionKeyRebateRatio:
+		ratio, err := strconv.Atoi(strings.TrimSpace(optionValue))
+		if err != nil || !aff_setting.RebateRatioValid(ratio) {
+			common.ApiErrorT(c, "The rebate ratio must be a whole number between 0 and 30")
+			return
+		}
+	case aff_setting.OptionKeyRebateFreezeDays:
+		days, err := strconv.Atoi(strings.TrimSpace(optionValue))
+		if err != nil || !aff_setting.RebateFreezeDaysValid(days) {
+			common.ApiErrorT(c, "The freeze period must be a whole number of days between 0 and 90")
+			return
+		}
+	case aff_setting.OptionKeyRebateDailyCapQuota:
+		if _, err := strconv.Atoi(strings.TrimSpace(optionValue)); err != nil {
+			common.ApiErrorT(c, "The daily rebate cap must be a whole number")
+			return
+		}
+	case aff_setting.OptionKeyWithdrawMinQuota:
+		if _, err := strconv.Atoi(strings.TrimSpace(optionValue)); err != nil {
+			common.ApiErrorT(c, "The minimum withdrawal amount must be a whole number")
+			return
+		}
+	case aff_setting.OptionKeyWithdrawMethods:
+		if _, ok := aff_setting.ParseWithdrawMethods(optionValue); !ok {
+			common.ApiErrorT(c, "Unknown withdrawal method")
+			return
+		}
 	case "QuotaForInviter", "QuotaForInvitee":
 		if isPositiveOptionValue(option.Value.(string)) && !operation_setting.IsPaymentComplianceConfirmed() {
 			common.ApiErrorT(c, "Payment, redemption, subscription, and invitation reward features are disabled. The administrator must confirm compliance terms before enabling them.")
@@ -422,6 +461,16 @@ func UpdateOption(c *gin.Context) {
 		recordPasskeyDomainAudit(c, change, false, nil)
 		common.ApiSuccess(c, change)
 		return
+	}
+	// Turning the rebate on stamps the boundary used to decide which invitees keep
+	// their historical consumption unrewarded. It is written here, before the
+	// switch flips, so the settlement task never sees an enabled switch without a
+	// boundary.
+	if option.Key == aff_setting.OptionKeyRebateEnabled && option.Value == "true" && !aff_setting.RebateEnabled() {
+		if err := model.UpdateOption(aff_setting.OptionKeyRebateEnabledAt, strconv.FormatInt(common.GetTimestamp(), 10)); err != nil {
+			common.ApiError(c, err)
+			return
+		}
 	}
 	err = model.UpdateOption(option.Key, option.Value.(string))
 	if err != nil {

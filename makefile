@@ -8,11 +8,31 @@ DEV_POSTGRES_DB = new-api
 DEV_POSTGRES_USER = root
 DEV_SQLITE_PATH ?= one-api.db
 
-.PHONY: all build-web build-all-web start-api dev dev-api dev-api-rebuild dev-web reset-setup test
+# Embedded infinite-canvas app. The checkout is a sibling of this repository, which is why
+# its build output is staged into web/public/canvas-app: everything under web/public is
+# copied into web/dist by the console build, and web/dist is what the Go binary embeds.
+CANVAS_DIR ?= ../infinite-canvas
+CANVAS_WEB_DIR = $(CANVAS_DIR)/web
+CANVAS_BASE = /canvas-app/
+CANVAS_STAGE_DIR = $(WEB_DIR)/public/canvas-app
+
+.PHONY: all build-web build-all-web build-canvas start-api dev dev-api dev-api-rebuild dev-web reset-setup test
 
 all: build-all-web start-api
 
-build-web:
+# MSYS_NO_PATHCONV keeps Git Bash on Windows from rewriting VITE_BASE=/canvas-app/ into a
+# local file path; on Linux and in containers the variable is simply ignored.
+build-canvas:
+	@echo "Building infinite canvas for $(CANVAS_BASE)..."
+	@test -d $(CANVAS_WEB_DIR) || { echo "infinite-canvas checkout not found at $(CANVAS_DIR). Clone it next to new-api or set CANVAS_DIR."; exit 1; }
+	@cd $(CANVAS_WEB_DIR) && bun install --frozen-lockfile
+	@cd $(CANVAS_WEB_DIR) && MSYS_NO_PATHCONV=1 VITE_BASE=$(CANVAS_BASE) bun run build
+	@rm -rf $(CANVAS_STAGE_DIR)
+	@mkdir -p $(CANVAS_STAGE_DIR)
+	@cp -R $(CANVAS_WEB_DIR)/dist/. $(CANVAS_STAGE_DIR)/
+	@echo "Canvas staged into $(CANVAS_STAGE_DIR)"
+
+build-web: build-canvas
 	@echo "Building web frontend..."
 	@cd $(WEB_DIR) && bun install --frozen-lockfile
 	@cd $(WEB_DIR) && DISABLE_ESLINT_PLUGIN='true' VITE_REACT_APP_VERSION=$$(cat ../VERSION) bun run build

@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Check, ChevronsUpDown } from 'lucide-react'
+import { Check, ChevronsUpDown, Sparkles } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -41,6 +41,8 @@ import {
   AUTO_GROUP_FRAME_CLASS_NAME,
   AutoGroupFlowBorder,
   GroupRatioBadge,
+  PINNED_GROUP_FRAME_CLASS_NAME,
+  PinnedGroupGoldBorder,
 } from './auto-group-visuals'
 
 export type ApiKeyGroupOption = {
@@ -48,6 +50,8 @@ export type ApiKeyGroupOption = {
   label: string
   desc?: string
   ratio?: number | string
+  pinned?: boolean
+  pinOrder?: number
 }
 
 type ApiKeyGroupComboboxProps = {
@@ -71,12 +75,26 @@ export function ApiKeyGroupCombobox({
   const shouldReduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const selectedOption = options.find((option) => option.value === value)
   const isAutoSelected = selectedOption?.value === 'auto'
+  const isPinnedSelected = selectedOption?.pinned === true && !isAutoSelected
+
+  const sortedOptions = useMemo(() => {
+    return [...options].sort((a, b) => {
+      const aPinned = a.pinned === true
+      const bPinned = b.pinned === true
+      if (aPinned && !bPinned) return -1
+      if (!aPinned && bPinned) return 1
+      if (aPinned && bPinned) {
+        return (a.pinOrder ?? 0) - (b.pinOrder ?? 0)
+      }
+      return 0
+    })
+  }, [options])
 
   const filteredOptions = useMemo(() => {
     const search = searchValue.trim().toLowerCase()
-    if (!search) return options
+    if (!search) return sortedOptions
 
-    return options.filter((option) => {
+    return sortedOptions.filter((option) => {
       const ratioText = String(option.ratio ?? '').toLowerCase()
       return (
         option.value.toLowerCase().includes(search) ||
@@ -85,7 +103,7 @@ export function ApiKeyGroupCombobox({
         ratioText.includes(search)
       )
     })
-  }, [options, searchValue])
+  }, [sortedOptions, searchValue])
 
   const handleSelect = (selectedValue: string) => {
     onValueChange(selectedValue)
@@ -103,6 +121,7 @@ export function ApiKeyGroupCombobox({
             role='combobox'
             aria-expanded={open}
             data-auto-group-effect={isAutoSelected ? 'trigger' : undefined}
+            data-pinned-group-effect={isPinnedSelected ? 'trigger' : undefined}
             disabled={disabled}
             className={cn(
               'border-input bg-muted/40 hover:bg-muted/55 hover:text-foreground active:bg-background data-popup-open:border-ring data-popup-open:bg-background data-popup-open:ring-ring/20 relative h-auto min-h-14 w-full justify-between gap-2 rounded-lg px-3 py-2 text-start shadow-none transition-[background-color,border-color,box-shadow] duration-150 data-popup-open:ring-[3px] sm:min-h-20 sm:gap-3 sm:px-4 sm:py-3',
@@ -110,6 +129,11 @@ export function ApiKeyGroupCombobox({
                 cn(
                   AUTO_GROUP_FRAME_CLASS_NAME,
                   'hover:border-primary/55 data-popup-open:border-primary/55 data-popup-open:ring-primary/20'
+                ),
+              isPinnedSelected &&
+                cn(
+                  PINNED_GROUP_FRAME_CLASS_NAME,
+                  'hover:bg-amber-500/[0.12] hover:border-amber-400/80 data-popup-open:border-amber-400/80 data-popup-open:ring-amber-400/25'
                 )
             )}
           />
@@ -118,10 +142,21 @@ export function ApiKeyGroupCombobox({
         {isAutoSelected && (
           <AutoGroupFlowBorder shouldReduceMotion={shouldReduceMotion} />
         )}
+        {isPinnedSelected && (
+          <PinnedGroupGoldBorder shouldReduceMotion={shouldReduceMotion} />
+        )}
         <span className='flex min-w-0 flex-1 items-center justify-between gap-2 sm:gap-3'>
           <span className='min-w-0'>
-            <span className='block truncate font-medium'>
-              {selectedOption?.label || placeholder || t('Select a group')}
+            <span className='flex items-center gap-1.5'>
+              <span className='truncate font-medium'>
+                {selectedOption?.label || placeholder || t('Select a group')}
+              </span>
+              {selectedOption?.pinned && (
+                <span className='inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/55 bg-amber-500/18 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-amber-700 dark:border-amber-300/45 dark:bg-amber-400/18 dark:text-amber-200'>
+                  <Sparkles className='size-2.5' aria-hidden='true' />
+                  {t('Recommended')}
+                </span>
+              )}
             </span>
             {selectedOption?.desc && (
               <span className='text-muted-foreground block truncate text-[11px] sm:text-xs'>
@@ -156,15 +191,19 @@ export function ApiKeyGroupCombobox({
           />
           <CommandList className='max-h-[360px]'>
             <CommandEmpty>{t('No group found.')}</CommandEmpty>
-            <CommandGroup>
+            <CommandGroup className='[&_[cmdk-group-items]]:space-y-1.5 [&_[cmdk-group-items]]:p-1'>
               {filteredOptions.map((option) => {
                 const isAutoOption = option.value === 'auto'
+                const isPinnedOption = option.pinned === true && !isAutoOption
 
                 return (
                   <CommandItem
                     key={option.value}
                     value={option.value}
                     data-auto-group-effect={isAutoOption ? 'option' : undefined}
+                    data-pinned-group-effect={
+                      isPinnedOption ? 'option' : undefined
+                    }
                     onSelect={() => handleSelect(option.value)}
                     className={cn(
                       'data-[selected=true]:bg-muted items-start gap-3 rounded-lg px-3 py-3 transition-colors',
@@ -172,11 +211,21 @@ export function ApiKeyGroupCombobox({
                         cn(
                           AUTO_GROUP_FRAME_CLASS_NAME,
                           'border-primary/35 data-[selected=true]:border-primary/55'
+                        ),
+                      isPinnedOption &&
+                        cn(
+                          PINNED_GROUP_FRAME_CLASS_NAME,
+                          'data-[selected=true]:bg-amber-500/[0.14] data-[selected=true]:border-amber-400/85'
                         )
                     )}
                   >
                     {isAutoOption && (
                       <AutoGroupFlowBorder
+                        shouldReduceMotion={shouldReduceMotion}
+                      />
+                    )}
+                    {isPinnedOption && (
+                      <PinnedGroupGoldBorder
                         shouldReduceMotion={shouldReduceMotion}
                       />
                     )}
@@ -188,8 +237,22 @@ export function ApiKeyGroupCombobox({
                       )}
                     />
                     <span className='min-w-0 flex-1'>
-                      <span className='block truncate font-medium'>
-                        {option.label}
+                      <span className='flex items-center gap-1.5'>
+                        <span
+                          className={cn(
+                            'truncate font-medium',
+                            isPinnedOption &&
+                              'text-amber-900 dark:text-amber-100'
+                          )}
+                        >
+                          {option.label}
+                        </span>
+                        {option.pinned && (
+                          <span className='inline-flex shrink-0 items-center gap-0.5 rounded-full border border-amber-400/55 bg-amber-500/18 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-amber-700 dark:border-amber-300/45 dark:bg-amber-400/18 dark:text-amber-200'>
+                            <Sparkles className='size-2.5' aria-hidden='true' />
+                            {t('Recommended')}
+                          </span>
+                        )}
                       </span>
                       {option.desc && (
                         <span className='text-muted-foreground block truncate text-xs'>

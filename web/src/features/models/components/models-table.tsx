@@ -18,11 +18,13 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
 import { getRouteApi } from '@tanstack/react-router'
+import { ArrowLeft, ArrowRight, Pin, X } from 'lucide-react'
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DataTablePage, useDataTable } from '@/components/data-table'
 import { ErrorState } from '@/components/error-state'
+import { Button } from '@/components/ui/button'
 import { useModelPricing } from '@/features/model-pricing/api'
 import { useMediaQuery } from '@/hooks'
 import { useTableUrlState } from '@/hooks/use-table-url-state'
@@ -33,6 +35,7 @@ import {
 
 import { getModels, searchModels, getVendors } from '../api'
 import { DEFAULT_PAGE_SIZE } from '../constants'
+import { usePinnedModels } from '../hooks/use-pinned-models'
 import { modelsQueryKeys, vendorsQueryKeys } from '../lib'
 import type { ModelSquareState } from '../types'
 import { DataTableBulkActions } from './data-table-bulk-actions'
@@ -181,7 +184,30 @@ export function ModelsTable() {
   let pricingState: 'loading' | 'error' | undefined
   if (pricingQuery.isError) pricingState = 'error'
   else if (pricingQuery.isLoading) pricingState = 'loading'
-  const columns = useModelsColumns(vendors, pricingQuery.data, pricingState)
+  const {
+    isRoot,
+    pinnedModels,
+    isSaving: isSavingPins,
+    togglePinModel,
+    movePinModel,
+  } = usePinnedModels()
+
+  const pinConfig = useMemo(
+    () => ({
+      canPin: isRoot,
+      pinnedModels,
+      isSaving: isSavingPins,
+      onTogglePin: togglePinModel,
+    }),
+    [isRoot, isSavingPins, pinnedModels, togglePinModel]
+  )
+
+  const columns = useModelsColumns(
+    vendors,
+    pricingQuery.data,
+    pricingState,
+    pinConfig
+  )
 
   // React Table instance
   const { table } = useDataTable({
@@ -234,8 +260,73 @@ export function ModelsTable() {
   }
 
   return (
-    <DataTablePage
-      showMobileBulkActions
+    <div className='flex min-h-0 flex-1 flex-col gap-3'>
+      {isRoot && pinnedModels.length > 0 && (
+        <div className='rounded-lg border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5'>
+          <div className='mb-2 flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-300'>
+            <Pin className='size-3.5' aria-hidden='true' />
+            <span>
+              {t(
+                'Pinned recommended models (shown first in Model Square with golden highlight)'
+              )}
+            </span>
+          </div>
+          <div className='flex flex-wrap items-center gap-2'>
+            {pinnedModels.map((name, index) => (
+              <div
+                key={name}
+                className='inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-background/90 py-0.5 pr-1 pl-2 font-mono text-xs font-medium shadow-xs'
+              >
+                <span className='text-amber-600 dark:text-amber-400 tabular-nums'>
+                  #{index + 1}
+                </span>
+                <span>{name}</span>
+                {pinnedModels.length > 1 && (
+                  <>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon-xs'
+                      disabled={index === 0 || isSavingPins}
+                      onClick={() => movePinModel(index, -1)}
+                      aria-label={t('Move pinned model up')}
+                      className='size-5'
+                    >
+                      <ArrowLeft className='size-3' />
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='icon-xs'
+                      disabled={
+                        index === pinnedModels.length - 1 || isSavingPins
+                      }
+                      onClick={() => movePinModel(index, 1)}
+                      aria-label={t('Move pinned model down')}
+                      className='size-5'
+                    >
+                      <ArrowRight className='size-3' />
+                    </Button>
+                  </>
+                )}
+                <Button
+                  type='button'
+                  variant='ghost'
+                  size='icon-xs'
+                  disabled={isSavingPins}
+                  onClick={() => togglePinModel(name)}
+                  aria-label={t('Unpin model')}
+                  className='text-muted-foreground hover:text-destructive size-5'
+                >
+                  <X className='size-3' />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <DataTablePage
+        showMobileBulkActions
       mobileProps={{ enableRowSelection: true }}
       table={table}
       columns={columns}
@@ -296,6 +387,7 @@ export function ModelsTable() {
         ],
       }}
       bulkActions={<DataTableBulkActions table={table} />}
-    />
+      />
+    </div>
   )
 }

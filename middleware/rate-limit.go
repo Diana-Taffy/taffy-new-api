@@ -229,6 +229,13 @@ func UploadRateLimit() func(c *gin.Context) {
 	return rateLimitFactory(common.UploadRateLimitNum, common.UploadRateLimitDuration, "UP")
 }
 
+// AssetUploadRateLimit returns a per-user rate limiter for canvas/studio reference uploads.
+// Keyed by authenticated user ID (set by TokenAuth) so CDN/EdgeOne egress IP sharing or
+// multi-asset concurrent uploads do not falsely trip the IP upload limiter.
+func AssetUploadRateLimit() func(c *gin.Context) {
+	return userRateLimitFactory(common.AssetUploadRateLimitNum, common.AssetUploadRateLimitDuration, "AUP")
+}
+
 // userRateLimitFactory creates a rate limiter keyed by authenticated user ID
 // instead of client IP, making it resistant to proxy rotation attacks.
 // Must be used AFTER authentication middleware (UserAuth).

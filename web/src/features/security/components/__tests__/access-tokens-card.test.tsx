@@ -119,12 +119,7 @@ function verifyCalls() {
     .map(([, data]) => data)
 }
 
-const revoke = vi.fn()
-const update = vi.fn()
-
 beforeEach(() => {
-  revoke.mockReset().mockResolvedValue({ data: { success: true, data: null } })
-  update.mockReset()
   proofCount = 0
   useAuthStore.getState().auth.setUser({ id: 1, username: 'admin', role: 100 })
   vi.stubGlobal('localStorage', {
@@ -164,20 +159,14 @@ beforeEach(() => {
       throw new Error(`Unexpected GET ${url}`)
     }
   )
-  vi.spyOn(api, 'post').mockImplementation(async (url, data, config) => {
+  vi.spyOn(api, 'post').mockImplementation(async (url, data) => {
     if (url === '/api/verify') {
       return passwordProof((data as { scope: string }).scope)
     }
-    if (url === '/api/user/access_tokens/7/update') {
-      return update(url, data, config)
-    }
-    if (
-      url === '/api/user/access_tokens/7/delete' ||
-      url === '/api/user/access_tokens/legacy/revoke'
-    ) {
-      return revoke(url, data, config)
-    }
     throw new Error(`Unexpected POST ${url}`)
+  })
+  vi.spyOn(api, 'delete').mockResolvedValue({
+    data: { success: true, data: null },
   })
 })
 afterEach(() => {
@@ -212,8 +201,8 @@ function permission(container: HTMLElement, action: string) {
   ).getByRole('button', { name: action })
 }
 
-function mockUpdate(item: AccessTokenItem) {
-  update.mockResolvedValue({
+function mockPatch(item: AccessTokenItem) {
+  return vi.spyOn(api, 'patch').mockResolvedValue({
     data: { success: true, data: item },
   })
 }
@@ -355,9 +344,8 @@ describe('access tokens card', () => {
     await openRevoke(user)
     await verifyPassword(user)
     await waitFor(() =>
-      expect(revoke).toHaveBeenCalledWith(
-        '/api/user/access_tokens/7/delete',
-        undefined,
+      expect(api.delete).toHaveBeenCalledWith(
+        '/api/user/access_tokens/7',
         expect.objectContaining({
           headers: { 'X-Security-Proof': 'one-use-proof-1' },
           singleUseAuthorization: true,
@@ -385,7 +373,7 @@ describe('access tokens card', () => {
         screen.queryByLabelText('Password', { selector: 'input' })
       ).not.toBeInTheDocument()
     )
-    expect(revoke).not.toHaveBeenCalled()
+    expect(api.delete).not.toHaveBeenCalled()
     expect(verifyCalls()).toHaveLength(0)
     expect(screen.getByText('deploy script')).toBeVisible()
   })
@@ -412,9 +400,8 @@ describe('access tokens card', () => {
     )
     await verifyPassword(user)
     await waitFor(() =>
-      expect(revoke).toHaveBeenCalledWith(
-        '/api/user/access_tokens/legacy/revoke',
-        undefined,
+      expect(api.delete).toHaveBeenCalledWith(
+        '/api/user/access_tokens/legacy',
         expect.objectContaining({
           headers: { 'X-Security-Proof': 'one-use-proof-1' },
           singleUseAuthorization: true,
@@ -438,7 +425,7 @@ describe('access tokens card', () => {
       }
     )
     let signal: { readonly aborted: boolean } | undefined
-    revoke.mockImplementation(async (_url, _body, config) => {
+    vi.mocked(api.delete).mockImplementation(async (_url, config) => {
       signal = config?.signal
       return pending
     })
@@ -471,7 +458,7 @@ describe('access tokens card', () => {
           data: { success: true, data: tokenItem({ id: 7, name: 'renamed' }) },
         })
     })
-    update.mockReturnValue(saved)
+    const patch = vi.spyOn(api, 'patch').mockReturnValue(saved)
     renderCard()
     const user = userEvent.setup()
     const dialog = await openEdit(user)
@@ -482,8 +469,8 @@ describe('access tokens card', () => {
     const save = within(dialog).getByRole('button', { name: 'Save' })
     await user.click(save)
     await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(
-        '/api/user/access_tokens/7/update',
+      expect(patch).toHaveBeenCalledWith(
+        '/api/user/access_tokens/7',
         { name: 'renamed' },
         expect.anything()
       )
@@ -492,7 +479,7 @@ describe('access tokens card', () => {
     expect(verifyCalls()).toHaveLength(0)
     complete()
     expect(await screen.findByText('Saved successfully')).toBeVisible()
-    expect(update).toHaveBeenCalledTimes(1)
+    expect(patch).toHaveBeenCalledTimes(1)
     await waitFor(() =>
       expect(
         screen.queryByRole('dialog', { name: 'Edit access token' })
@@ -503,7 +490,7 @@ describe('access tokens card', () => {
   it('saves a permission change with a proof bound to the token and the new grant', async () => {
     list = { items: [tokenItem({ id: 7 })], legacy: null }
     const scopes = ['tokens:read', 'tokens:write']
-    mockUpdate(tokenItem({ id: 7, scopes }))
+    const patch = mockPatch(tokenItem({ id: 7, scopes }))
     renderCard()
     const user = userEvent.setup()
     const dialog = await openEdit(user)
@@ -517,8 +504,8 @@ describe('access tokens card', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     await verifyPassword(user)
     await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(
-        '/api/user/access_tokens/7/update',
+      expect(patch).toHaveBeenCalledWith(
+        '/api/user/access_tokens/7',
         { name: 'deploy script', scopes },
         expect.objectContaining({
           headers: { 'X-Security-Proof': 'one-use-proof-1' },
@@ -542,7 +529,7 @@ describe('access tokens card', () => {
 
   it('keeps the edited permissions and saves nothing when verification is cancelled', async () => {
     list = { items: [tokenItem({ id: 7 })], legacy: null }
-    mockUpdate(tokenItem({ id: 7 }))
+    const patch = mockPatch(tokenItem({ id: 7 }))
     renderCard()
     const user = userEvent.setup()
     const dialog = await openEdit(user)
@@ -554,7 +541,7 @@ describe('access tokens card', () => {
       name: 'Edit access token',
     })
     expect(permission(restored, 'Edit')).toHaveAttribute('aria-pressed', 'true')
-    expect(update).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
     expect(verifyCalls()).toHaveLength(0)
   })
 
@@ -563,7 +550,7 @@ describe('access tokens card', () => {
       items: [tokenItem({ id: 7, scopes: ['retired:write'] })],
       legacy: null,
     }
-    mockUpdate(tokenItem({ id: 7, name: 'renamed' }))
+    const patch = mockPatch(tokenItem({ id: 7, name: 'renamed' }))
     renderCard()
     const user = userEvent.setup()
     const dialog = await openEdit(user)
@@ -577,8 +564,8 @@ describe('access tokens card', () => {
     }
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() =>
-      expect(update).toHaveBeenCalledWith(
-        '/api/user/access_tokens/7/update',
+      expect(patch).toHaveBeenCalledWith(
+        '/api/user/access_tokens/7',
         { name: 'renamed' },
         expect.anything()
       )
@@ -591,8 +578,8 @@ describe('access tokens card', () => {
     await user.click(within(regrant).getByRole('button', { name: 'Save' }))
     await verifyPassword(user)
     await waitFor(() =>
-      expect(update).toHaveBeenLastCalledWith(
-        '/api/user/access_tokens/7/update',
+      expect(patch).toHaveBeenLastCalledWith(
+        '/api/user/access_tokens/7',
         { name: 'renamed', scopes: ['tokens:read'] },
         expect.objectContaining({ singleUseAuthorization: true })
       )
@@ -607,7 +594,7 @@ describe('access tokens card', () => {
 
   it('does not save a change that removes every permission', async () => {
     list = { items: [tokenItem({ id: 7 })], legacy: null }
-    mockUpdate(tokenItem({ id: 7 }))
+    const patch = mockPatch(tokenItem({ id: 7 }))
     renderCard()
     const user = userEvent.setup()
     const dialog = await openEdit(user)
@@ -616,7 +603,7 @@ describe('access tokens card', () => {
     expect(
       await within(dialog).findByText('Select at least one permission')
     ).toBeVisible()
-    expect(update).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
     expect(verifyCalls()).toHaveLength(0)
   })
 

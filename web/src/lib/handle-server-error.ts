@@ -19,6 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { toast } from 'sonner'
 
 import {
+  isConcurrencyLimitError,
+  reportConcurrencyLimit,
+} from '@/features/subscriptions/lib/concurrency'
+
+import {
   getServerErrorMessage,
   getServerErrorSources,
   isServerErrorCancelled,
@@ -37,6 +42,13 @@ export function handleServerError(
   presentation?: { title: string; description?: string }
 ): void {
   if (isServerErrorCancelled(error)) return
+  // A full concurrency allowance has its own dialog, with the numbers and the
+  // way out; a toast would only repeat it.
+  if (isConcurrencyLimitError(error)) {
+    markServerErrorHandled(error)
+    reportConcurrencyLimit(error)
+    return
+  }
   const sources = getServerErrorSources(error)
   const reported = sources.some((source) => reportedErrors.has(source))
   markServerErrorHandled(error)

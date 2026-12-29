@@ -44,14 +44,24 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<QuotaAdjustMode>('add')
   const [amount, setAmount] = useState('')
+  const [remark, setRemark] = useState('')
   const [loading, setLoading] = useState(false)
+  const [lastUserId, setLastUserId] = useState(props.userId)
+
+  if (lastUserId !== props.userId) {
+    setLastUserId(props.userId)
+    setMode('add')
+    setAmount('')
+    setRemark('')
+  }
 
   const { meta: currencyMeta } = getCurrencyDisplay()
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
 
-  const amountValue = Number.parseFloat(amount) || 0
-  const quotaValue = parseQuotaFromDollars(Math.abs(amountValue))
+  const parsedAmount = Number.parseFloat(amount)
+  const amountValue = Number.isFinite(parsedAmount) ? parsedAmount : 0
+  const quotaValue = parseQuotaFromDollars(Math.max(0, amountValue))
 
   const getPreviewText = () => {
     const current = props.currentQuota
@@ -71,22 +81,30 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   }
 
   const handleConfirm = async () => {
-    if (!amount && mode !== 'override') return
-    if (quotaValue <= 0 && mode !== 'override') return
+    if (loading) return
+    if (mode === 'override') {
+      if (amount.trim() === '' || !Number.isFinite(parsedAmount)) return
+    } else {
+      if (amount.trim() === '' || !Number.isFinite(parsedAmount)) return
+      if (parsedAmount <= 0 || quotaValue <= 0) return
+    }
 
     setLoading(true)
     try {
       const value =
         mode === 'override' ? parseQuotaFromDollars(amountValue) : quotaValue
+      const trimmedRemark = remark.trim()
       const result = await adjustUserQuota({
         id: props.userId,
         action: 'add_quota',
         mode,
         value: mode === 'override' ? value : Math.abs(value),
+        ...(trimmedRemark ? { remark: trimmedRemark } : {}),
       })
       if (result.success) {
         toast.success(t('Quota adjusted successfully'))
         setAmount('')
+        setRemark('')
         setMode('add')
         props.onOpenChange(false)
         props.onSuccess()
@@ -100,10 +118,17 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
     }
   }
 
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      setAmount('')
+      setRemark('')
+      setMode('add')
+    }
+    props.onOpenChange(open)
+  }
+
   const handleCancel = () => {
-    setAmount('')
-    setMode('add')
-    props.onOpenChange(false)
+    handleOpenChange(false)
   }
 
   const placeholder = tokensOnly
@@ -113,7 +138,7 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   return (
     <Dialog
       open={props.open}
-      onOpenChange={props.onOpenChange}
+      onOpenChange={handleOpenChange}
       title={t('Adjust Quota')}
       description={t('Select an operation mode and enter the amount')}
       contentHeight='auto'
@@ -169,6 +194,30 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
             placeholder={placeholder}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleConfirm()
+            }}
+          />
+        </div>
+
+        <div className='space-y-2'>
+          <div className='flex items-center justify-between gap-2'>
+            <Label htmlFor='quota-adjust-remark'>
+              {t('Recharge Remark (Optional, visible to user)')}
+            </Label>
+            <span className='text-muted-foreground text-xs tabular-nums'>
+              {remark.length}/200
+            </span>
+          </div>
+          <Input
+            id='quota-adjust-remark'
+            type='text'
+            maxLength={200}
+            placeholder={t(
+              'e.g. Promotional credit, service outage compensation, offline transfer'
+            )}
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleConfirm()
             }}

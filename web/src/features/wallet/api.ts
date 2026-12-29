@@ -22,7 +22,6 @@ import type {
   RedemptionRequest,
   PaymentRequest,
   AmountRequest,
-  AffiliateTransferRequest,
   ApiResponse,
   TopupInfoResponse,
   RedemptionResponse,
@@ -30,7 +29,6 @@ import type {
   PaymentResponse,
   StripePaymentResponse,
   AffiliateCodeResponse,
-  AffiliateTransferResponse,
   BillingHistoryResponse,
   CompleteOrderRequest,
   CreemPaymentRequest,
@@ -39,6 +37,8 @@ import type {
   WaffoPaymentResponse,
   WaffoPancakePaymentRequest,
   WaffoPancakePaymentResponse,
+  WalletRechargeRecordsResponse,
+  WalletRechargeSource,
 } from './types'
 
 // ============================================================================
@@ -190,16 +190,6 @@ export async function getAffiliateCode(): Promise<AffiliateCodeResponse> {
 }
 
 /**
- * Transfer affiliate quota to balance
- */
-export async function transferAffiliateQuota(
-  request: AffiliateTransferRequest
-): Promise<AffiliateTransferResponse> {
-  const res = await api.post('/api/user/aff_transfer', request)
-  return res.data
-}
-
-/**
  * Get billing history for current user
  */
 export async function getUserBillingHistory(
@@ -244,5 +234,24 @@ export async function completeOrder(
   request: CompleteOrderRequest
 ): Promise<ApiResponse> {
   const res = await api.post('/api/user/topup/complete', request)
+  return res.data
+}
+
+/**
+ * Get unified wallet recharge records (online payments, redemption codes, admin adjustments)
+ */
+export async function getUserWalletRecords(params: {
+  page?: number
+  pageSize?: number
+  source?: WalletRechargeSource
+}): Promise<ApiResponse<WalletRechargeRecordsResponse>> {
+  const query = new URLSearchParams({
+    p: String(params.page ?? 1),
+    page_size: String(params.pageSize ?? 10),
+  })
+  if (params.source && params.source !== 'all') {
+    query.set('source', params.source)
+  }
+  const res = await api.get(`/api/user/wallet/records?${query.toString()}`)
   return res.data
 }

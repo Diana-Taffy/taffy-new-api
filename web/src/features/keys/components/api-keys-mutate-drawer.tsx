@@ -79,7 +79,7 @@ import {
   getApiKey,
   getTokenAutoGroups,
 } from '../api'
-import { DEFAULT_GROUP, ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
+import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
   getApiKeyFormSchema,
   type ApiKeyFormValues,
@@ -164,17 +164,25 @@ export function ApiKeysMutateDrawer({
   const models = modelsData?.data || []
   const groups = useMemo<ApiKeyGroupOption[]>(
     () =>
-      Object.entries(groupsData?.data || {}).map(([key, info]) => ({
-        value: key,
-        label: key,
-        desc: info.desc ? translateServerText(t, info.desc) : key,
-        ratio: info.ratio,
-      })),
+      Object.entries(groupsData?.data || {})
+        .map(([key, info]) => ({
+          value: key,
+          label: key,
+          desc: info.desc ? translateServerText(t, info.desc) : key,
+          ratio: info.ratio,
+          pinned: info.pinned === true,
+          pinOrder:
+            typeof info.pin_order === 'number' ? info.pin_order : undefined,
+        }))
+        .sort((a, b) => {
+          if (a.pinned && !b.pinned) return -1
+          if (!a.pinned && b.pinned) return 1
+          if (a.pinned && b.pinned) {
+            return (a.pinOrder ?? 0) - (b.pinOrder ?? 0)
+          }
+          return 0
+        }),
     [groupsData, t]
-  )
-  const groupSelectOptions = useMemo<ApiKeyGroupOption[]>(
-    () => [{ value: DEFAULT_GROUP, label: t('Follow user group') }, ...groups],
-    [groups, t]
   )
   const backendHasAuto = groups.some((g) => g.value === 'auto')
   const availableAutoGroupNames = useMemo(
@@ -426,7 +434,7 @@ export function ApiKeysMutateDrawer({
                     <FormLabel>{t('Group')}</FormLabel>
                     <FormControl>
                       <ApiKeyGroupCombobox
-                        options={groupSelectOptions}
+                        options={groups}
                         value={field.value}
                         onValueChange={(group) => {
                           field.onChange(group)

@@ -52,6 +52,7 @@ await i18n.use(initReactI18next).init({
 type ApiMethod = (url: string, data?: unknown) => Promise<{ data: unknown }>
 type MockableApi = {
   get: ApiMethod
+  post: ApiMethod
   put: ApiMethod
 }
 type RenderedDrawer = {
@@ -64,6 +65,7 @@ type CurrencyFixture = {
 
 const apiClient = api as unknown as MockableApi
 const originalGet = apiClient.get
+const originalPost = apiClient.post
 const originalPut = apiClient.put
 const originalConsoleLog = Reflect.get(console, 'log')
 let renderedDrawer: RenderedDrawer | null = null
@@ -93,7 +95,7 @@ function deferred<T>() {
   return { promise, reject, resolve }
 }
 
-function drawerTree(currentRow: Redemption, open = true) {
+function drawerTree(currentRow?: Redemption, open = true) {
   return (
     <I18nextProvider i18n={i18n}>
       <RedemptionsProvider>
@@ -109,7 +111,7 @@ function drawerTree(currentRow: Redemption, open = true) {
 }
 
 async function renderDrawer(
-  currentRow: Redemption,
+  currentRow?: Redemption,
   currency: CurrencyFixture = {
     quotaDisplayType: 'USD',
     usdExchangeRate: 1,
@@ -182,6 +184,7 @@ async function waitForLoadedForm(): Promise<void> {
 
 afterEach(() => {
   apiClient.get = originalGet
+  apiClient.post = originalPost
   apiClient.put = originalPut
   Reflect.set(console, 'log', originalConsoleLog)
   toast.dismiss()
@@ -379,5 +382,53 @@ describe('redemption drawer', () => {
 
     expect(updates[0]?.id).toBe(2)
     expect(updates[0]?.quota).toBe(1000001)
+  })
+
+  test('submits max_uses_per_user=0 by default in create mode and sends configured limit when toggled on', async () => {
+    const created: Array<Record<string, unknown>> = []
+    apiClient.post = async (_url, data) => {
+      created.push(data as Record<string, unknown>)
+      return { data: { success: true, data: ['code-key-1'] } }
+    }
+
+    await renderDrawer(undefined)
+    changeInput(getControlByLabel('Name'), 'group-egg-1')
+    submitForm()
+    await waitFor(() => expect(created).toHaveLength(1))
+    expect(created[0]?.max_uses_per_user).toBe(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Redemption codes created' })
+      ).not.toBeInTheDocument()
+    )
+
+    const limitSwitch = screen.getByRole('switch', {
+      name: 'Limit per user for this batch',
+    })
+    fireEvent.click(limitSwitch)
+    await waitFor(() =>
+      expect(screen.getByText('Max redemptions per user')).toBeVisible()
+    )
+
+    submitForm()
+    await waitFor(() => expect(created).toHaveLength(2))
+    expect(created[1]?.max_uses_per_user).toBe(1)
+  })
+
+  test('shows read-only batch limit metadata in update mode for batch-limited codes', async () => {
+    const batchCode: Redemption = {
+      ...redemption(9),
+      batch_id: 'B20261224-ABCD1234',
+      max_uses_per_user: 1,
+    }
+    apiClient.get = async () => ({ data: { success: true, data: batchCode } })
+
+    await renderDrawer(batchCode)
+    await waitForLoadedForm()
+
+    expect(screen.getByText('Batch Redemption Limit')).toBeVisible()
+    expect(screen.getByText(/B20261224-ABCD1234/)).toBeVisible()
   })
 })

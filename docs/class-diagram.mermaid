@@ -1,0 +1,145 @@
+classDiagram
+    %% ===== 数据模型 =====
+    class SubscriptionPlan {
+        +int Id
+        +string Title
+        +float64 PriceAmount
+        +string DurationUnit
+        +int DurationValue
+        +int64 TotalAmount
+        +int MaxPurchasePerUser
+        +int MaxConcurrency
+        +bool Enabled
+        +bool AllowBalancePay
+        +NormalizeDefaults()
+    }
+
+    class UserSubscription {
+        +int Id
+        +int UserId
+        +int PlanId
+        +int64 EndTime
+        +string Status
+        +int64 AmountTotal
+        +int64 AmountUsed
+    }
+
+    class Task {
+        +int Id
+        +string TaskID
+        +int UserId
+        +TaskStatus Status
+        +int64 FinishTime
+        +UpdateWithStatus(fromStatus) bool
+        +InsertWithContext(ctx, omit...) error
+    }
+
+    class UserConcurrencyQuota {
+        +int Limit
+        +int64 ExpireAt
+    }
+
+    class ConcurrencyStatus {
+        +int Limit
+        +int InUse
+        +int ExpireAt
+        +bool Enforced
+    }
+
+    class ConcurrencyLimitError {
+        +int Limit
+        +int InUse
+        +int64 ExpireAt
+    }
+
+    %% ===== Redis 原语层（pkg/concurrency） =====
+    class SlotStore {
+        <<package pkg_concurrency>>
+        +Enabled() bool
+        +MemberRequestSuffix(requestId) string
+        +MemberTaskSuffix(taskId) string
+        +Acquire(userId, limit, kind, member) AcquireResult
+        +Release(userId, member) error
+        +Transfer(userId, fromMember, toMember, kind) bool
+        +InUse(userId) int
+        -evalOnce(script, key, args...) []int64
+        -redisKey(userId) string
+    }
+
+    class AcquireResult {
+        +bool Allowed
+        +int InUse
+    }
+
+    %% ===== 缓存/查询层（model） =====
+    class ConcurrencyQuotaRepo {
+        <<package model>>
+        +GetUserConcurrencyQuota(userId) UserConcurrencyQuota
+        +InvalidateUserConcurrencyQuota(userId)
+        +PurgeUserConcurrencyQuotaCache() error
+        +CountActiveUserSubscriptionsByPlan(userId, planId, now) int64
+    }
+
+    %% ===== 组合层（service） =====
+    class ConcurrencyService {
+        <<package service>>
+        +AcquireConcurrencySlot(c) ConcurrencySlot
+        +ReleaseConcurrencySlot(slot)
+        +AttachTaskConcurrencySlot(userId, requestId, taskId)
+        +ReleaseTaskConcurrencySlot(task)
+        +AttachTaskConcurrencySlots(tasks)
+        +GetConcurrencyStatus(userId) ConcurrencyStatus
+        -failOpen(reason)
+    }
+
+    class ConcurrencySlot {
+        +int UserId
+        +string Member
+        +SlotKind Kind
+    }
+
+    %% ===== 入口层 =====
+    class ConcurrencyGuard {
+        <<package middleware>>
+        +ConcurrencyGuard() gin_HandlerFunc
+        -abortWithConcurrencyLimit(c, e)
+    }
+
+    class RelayController {
+        <<package controller>>
+        +Relay(c, format)
+        +RelayTask(c)
+        +executeTaskSubmissionWith(c, relayInfo, submit)
+        +GetSubscriptionSelf(c)
+    }
+
+    class TaskPollingWorker {
+        <<package service>>
+        +sweepTimedOutTasks(ctx)
+        +updateVideoTasks(ctx, ...)
+        +failTaskFromPoll(ctx, ...)
+    }
+
+    %% ===== 关系 =====
+    SubscriptionPlan "1" --> "0..*" UserSubscription : sold as
+    UserSubscription ..> ConcurrencyQuotaRepo : SUM(max_concurrency) over end_time > now
+
+    ConcurrencyQuotaRepo --> UserConcurrencyQuota : returns
+    ConcurrencyQuotaRepo ..> SubscriptionPlan : join
+    ConcurrencyQuotaRepo ..> UserSubscription : join
+
+    ConcurrencyService --> ConcurrencyQuotaRepo : limit lookup (cached 15s)
+    ConcurrencyService --> SlotStore : acquire / release / transfer / count
+    ConcurrencyService --> UserConcurrencyQuota : reads
+
+    ConcurrencyGuard --> ConcurrencyService : acquire + defer release
+    ConcurrencyGuard ..> ConcurrencyLimitError : 429 body
+
+    RelayController --> ConcurrencyService : AttachTaskConcurrencySlot / GetConcurrencyStatus
+    RelayController --> Task : InsertWithContext
+
+    TaskPollingWorker --> Task : UpdateWithStatus / TaskBulkUpdateByID
+    Task ..> SlotStore : release task slot on terminal status
+
+    ConcurrencySlot --> SlotStore : member identity
+    ConcurrencyStatus --> ConcurrencyService : response payload

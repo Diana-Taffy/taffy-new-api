@@ -45,11 +45,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCopyToClipboard } from '@/hooks/use-copy-to-clipboard'
-import {
-  formatCurrencyFromUSD,
-  formatQuotaWithCurrency,
-  getCurrencyDisplay,
-} from '@/lib/currency'
+import { formatCurrencyFromUSD } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 
 import { useBillingHistory } from '../../hooks/use-billing-history'
@@ -58,12 +54,6 @@ import {
   getPaymentMethodName,
   formatTimestamp,
 } from '../../lib/billing'
-
-const historyAmountOptions = {
-  digitsLarge: 2,
-  digitsSmall: 2,
-  abbreviate: false,
-}
 
 interface BillingHistoryDialogProps {
   open: boolean
@@ -94,7 +84,6 @@ export function BillingHistoryDialog({
   const { copyToClipboard, copiedText } = useCopyToClipboard({ notify: false })
 
   const totalPages = Math.ceil(total / pageSize)
-  const showTokens = getCurrencyDisplay().meta.kind === 'tokens'
 
   const handleConfirmComplete = async () => {
     if (confirmTradeNo) {
@@ -259,15 +248,11 @@ export function BillingHistoryDialog({
                             {t('Amount')}
                           </Label>
                           <div className='text-sm font-semibold'>
-                            {showTokens && record.credit_quota != null
-                              ? formatQuotaWithCurrency(
-                                  record.credit_quota,
-                                  historyAmountOptions
-                                )
-                              : formatCurrencyFromUSD(
-                                  record.amount,
-                                  historyAmountOptions
-                                )}
+                            {formatCurrencyFromUSD(record.amount, {
+                              digitsLarge: 2,
+                              digitsSmall: 2,
+                              abbreviate: false,
+                            })}
                           </div>
                         </div>
                         <div className='space-y-1'>

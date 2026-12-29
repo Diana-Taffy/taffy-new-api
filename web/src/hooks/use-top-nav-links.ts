@@ -72,6 +72,16 @@ export function useTopNavLinks(): TopNavLink[] {
     links.push({ title: t('Console'), href: '/dashboard' })
   }
 
+  // Infinite Canvas -> /canvas (route sits under _authenticated, so a visitor is
+  // redirected to the login page on click instead of being blocked here)
+  if (modules?.canvas !== false) {
+    links.push({ title: t('Infinite Canvas'), href: '/canvas' })
+  }
+
+  if (modules.create) {
+    links.push({ title: t('Video Studio'), href: '/create' })
+  }
+
   // Pricing
   const pricing = modules?.pricing
   if (pricing && typeof pricing === 'object' && pricing.enabled) {

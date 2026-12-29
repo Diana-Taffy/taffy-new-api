@@ -22,7 +22,10 @@ import {
   ClipboardList,
   CreditCard,
   FileText,
+  Film,
   FlaskConical,
+  Gift,
+  Infinity as InfinityIcon,
   Key,
   LayoutDashboard,
   ListTodo,
@@ -67,6 +70,16 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Chat'),
             icon: MessageSquare,
             type: 'chat-presets',
+          },
+          {
+            title: t('Infinite Canvas'),
+            url: '/canvas',
+            icon: InfinityIcon,
+          },
+          {
+            title: t('Video Studio'),
+            url: '/create',
+            icon: Film,
           },
         ],
       },
@@ -118,6 +131,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: Wallet,
           },
           {
+            title: t('Invite & Earn'),
+            url: '/invite',
+            icon: Gift,
+          },
+          {
             title: t('Profile'),
             url: '/profile',
             icon: User,
@@ -152,6 +170,11 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Redemption Codes'),
             url: '/redemption-codes',
             icon: Ticket,
+          },
+          {
+            title: t('Withdrawal review'),
+            url: '/aff-withdrawals',
+            icon: ClipboardList,
           },
           {
             title: t('Subscriptions'),
