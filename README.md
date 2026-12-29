@@ -1,380 +1,120 @@
 <div align="center">
 
-![new-api](/web/public/logo.png)
+![Taffy New API](/web/public/logo.png)
 
 # Taffy New API
 
-**An enhanced AI gateway forked from [QuantumNous/new-api](https://github.com/QuantumNous/new-api), integrating Infinite Canvas, Video Studio, and operational enhancements**
-
-> 🌐 **Live Demo / Hosted Service**: [api.taffcloud.xyz](https://api.taffcloud.xyz)
->
-> 🔗 **Upstream & Integrated Open-Source Projects**:
-> - **[QuantumNous/new-api](https://github.com/QuantumNous/new-api)** — Core AI gateway framework (AGPL-3.0)
-> - **[basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas)** — Embedded Infinite Canvas workflow
-> - **[wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield)** — Embedded Video Studio (OpenHiggsfield)
-
-### ✨ Key Customizations in Taffy New API
-
-- **Embedded Infinite Canvas (`/canvas`)**: Integrated [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) with local reference asset storage, universal reference mode, flexible duration/resolution controls, and OpenAI-video standard compatibility.
-- **Embedded Video Studio (`/create`)**: Integrated [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield) for multi-model video & image creation with unified prompt bar, history gallery, and media download/preview.
-- **Model Plaza & Pricing Enhancements**: Structured video capability badges (reference image/video/audio limits, duration, prompt length), task tier pricing display, plus one-click **Pinned Recommended Groups & Pinned Models** with golden highlight.
-- **API Key Group Pinning**: Admin-configurable pinned recommended groups with visual highlight in the API key group selector.
-- **Wallet & Redemption Operations**: User-facing recharge history with admin top-up remarks, multi-plan concurrency subscription dialog, and **per-batch redemption code claim limits** (e.g., 1 claim per user per batch).
-- **Compliance Notice Banner**: Configurable top region notice banner on both console and public pages.
+**基于 [QuantumNous/new-api](https://github.com/QuantumNous/new-api) 深度二次开发的一站式 AI 网关与多模态创作平台**
 
 <p align="center">
-  <a href="./README.zh_CN.md">简体中文</a> |
-  <a href="./README.zh_TW.md">繁體中文</a> |
-  <strong>English</strong> |
-  <a href="./README.fr.md">Français</a> |
-  <a href="./README.ja.md">日本語</a>
+  <strong>简体中文</strong> |
+  <a href="./README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/Calcium-Ion/new-api/main/LICENSE">
-    <img src="https://img.shields.io/github/license/Calcium-Ion/new-api?color=brightgreen" alt="license">
-  </a><!--
-  --><a href="https://github.com/Calcium-Ion/new-api/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Calcium-Ion/new-api?color=brightgreen&include_prereleases" alt="release">
-  </a><!--
-  --><a href="https://hub.docker.com/r/CalciumIon/new-api">
-    <img src="https://img.shields.io/badge/docker-dockerHub-blue" alt="docker">
+  <a href="https://api.taffcloud.xyz" target="_blank">
+    <img src="https://img.shields.io/badge/Live_Demo-api.taffcloud.xyz-blue?style=flat-square" alt="Live Demo">
   </a>
-  <a href="https://atomgit.com/QuantumNous/new-api" target="_blank">
-    <img alt="AtomGit G-Star" src="https://atomgit.com/QuantumNous/new-api/star/badge.svg"/>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/License-AGPL--3.0-brightgreen?style=flat-square" alt="AGPL-3.0 License">
+  </a>
+  <a href="https://github.com/QuantumNous/new-api" target="_blank">
+    <img src="https://img.shields.io/badge/Upstream-New_API_v1.0.0--rc.53-orange?style=flat-square" alt="Upstream Base">
   </a>
 </p>
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/20180" target="_blank">
-    <img src="https://trendshift.io/api/badge/repositories/20180" alt="QuantumNous%2Fnew-api | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/>
-  </a>
-  <br>
-  <a href="https://hellogithub.com/repository/QuantumNous/new-api" target="_blank">
-    <img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=539ac4217e69431684ad4a0bab768811&claim_uid=tbFPfKIDHpc4TzR" alt="Featured｜HelloGitHub" style="width: 250px; height: 54px;" width="250" height="54" />
-  </a><!--
-  -->
-  <a href="https://atomgit.com/QuantumNous/new-api" target="_blank">
-    <img alt="AtomGit G-Star" src="https://atomgit.com/QuantumNous/new-api/star/new_badge.svg" width="250" height="55" />
-  </a>
-</p>
-
-<p align="center">
-  <a href="#screenshots">Screenshots</a> •
-  <a href="#capabilities">Capabilities</a> •
-  <a href="#quick-start">Quick start</a> •
-  <a href="#deployment">Deployment</a> •
-  <a href="#development">Development</a> •
-  <a href="#documentation">Documentation</a>
-</p>
+> 🌐 **在线体验 / 演示站点**：[https://api.taffcloud.xyz](https://api.taffcloud.xyz)
 
 </div>
 
 ---
 
-## 📝 Project Description
+## ✨ 核心二开功能亮点
 
-New API is a self-hosted AI gateway for applications, agents, and teams. Connect upstream model services, expose a consistent API to your clients, and manage routing, access, usage, and costs in one place.
+Taffy New API 在保留 [QuantumNous/new-api](https://github.com/QuantumNous/new-api) 完整多模型路由、计费与权限体系的基础上，针对 **多模态创作体验** 与 **中转站精细化运营** 做了大量深度二次开发：
 
-Use it to share authorized model access across a team, switch providers without configuring every client again, or operate a private multi-model service with a web console. Upstreams include OpenAI, Anthropic, Google Gemini, Azure OpenAI, AWS Bedrock, Vertex AI, DeepSeek, Qwen, and other compatible services.
+### 🎨 1. 内置无限画布（`/canvas`）
+基于 [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) 深度整合进控制台，无需额外独立部署：
+- **本地参考素材落盘与 MIME 容错上传**：支持 `CANVAS_ASSET_STORAGE=local` 本地持久化，自动兼容浏览器拖拽、文件选择与剪贴板粘贴产生的多种 MP4/MOV/图片 MIME 声明，根治上传 415 报错。
+- **全能参考与灵活视频参数**：统一全能参考工作流，支持 1–45s 时长与分辨率灵活调节，并兼容 OpenAI-video 标准视频接口协议。
 
-> [!IMPORTANT]
-> - This project is intended solely for lawful and authorized AI API gateway, organization-level authentication, multi-model management, usage analytics, cost accounting, and private deployment scenarios.
-> - Users must lawfully obtain upstream API keys, accounts, model services, and interface permissions, and must comply with upstream terms of service and applicable laws and regulations.
-> - Users should ensure their use complies with upstream terms of service and applicable laws and regulations.
-> - When providing generative AI services to the public, users should comply with applicable regulatory requirements and fulfill all filing, licensing, content safety, real-name verification, log retention, tax, and upstream authorization obligations required by their jurisdiction.
+### 🎬 2. 内置视频创作台（`/create`）
+基于 [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield)（OpenHiggsfield）整合：
+- **统一提示词创作栏**：支持多模型视频与图像生成、参考素材挂载与参数预设。
+- **作品画廊与在线预览下载**：支持生成历史自动持久化、任务状态轮询、视频在线预览与一键下载。
 
-<!-- -->
+### ✨ 3. 模型广场与 API 密钥「分组 / 模型置顶」
+- **后台可视化配置**：
+  - 管理员可在「系统设置 → 分组设置」手动勾选置顶分组并调整排序；
+  - 管理员可在「模型管理」列表中一键置顶主推模型（支持调整 `#1` / `#2` 等先后顺序）。
+- **前台流光金框高亮**：
+  - **API 密钥分组选择器**：被置顶的分组自动排在最前，并带有流光金框与 `✨ 推荐` 徽章；
+  - **模型广场**：左侧置顶分组与主列表置顶模型均自动置顶并高亮展示，支持按权限自动过滤。
 
-> [!WARNING]
-> When operating this project as a public generative AI service or API resale service, users should first complete all required filing, licensing, content safety, real-name verification, log retention, tax, payment, and upstream authorization obligations.
+### 📊 4. 模型广场视频能力徽章与阶梯计费展示
+- **视频能力参数一目了然**：自动展示每个视频模型的参考图上限、参考视频上限（或不支持提示）、参考音频上限、生成时长范围及提示词字符上限。
+- **清晰的任务阶梯价**：支持按分辨率 / 有无参考视频 / 按次或按秒计费的分档价格明细展示，方便用户直观看清成本。
 
----
+### 💰 5. 钱包充值记录、多套餐订阅与「活动兑换码按批次限领」
+- **钱包充值记录与管理员备注**：用户端「钱包」新增充值记录列表，可查看在线充值、兑换码充值及管理员手动调整记录；管理员手动加额度时可填写**充值备注**，直接展示给客户。
+- **多套餐并发订阅弹窗**：并发订阅弹窗完整展示全部已上架的天卡 / 周卡订阅套餐，不再只显示单一套餐。
+- **兑换码按批次限领（防薅羊毛）**：生成活动兑换码时可开启「每人每批限领次数」（例如同批 10 张码每人限领 1 次），同一用户无法把整批活动码全部领空，且完全不影响后续新批次活动码的正常领取。
 
-<a id="screenshots"></a>
-
-## Screenshots
-
-Accounts, channels, plugin installation states, usage, prices, and costs shown below are simulated data. The marketplace displays the official plugin catalog. Click an image to view it at full size.
-
-| Usage dashboard | Plugin marketplace |
-| --- | --- |
-| [![Usage dashboard with simulated requests, costs, and performance metrics](assets/screenshots/dashboard.en.jpg)](assets/screenshots/dashboard.en.jpg) | [![Official plugin marketplace with simulated installation status](assets/screenshots/plugin-marketplace.en.jpg)](assets/screenshots/plugin-marketplace.en.jpg) |
-| **Model square** | **Usage logs** |
-| [![Model square with simulated model pricing and availability](assets/screenshots/models.en.jpg)](assets/screenshots/models.en.jpg) | [![Usage logs with simulated tokens, costs, and response times](assets/screenshots/usage-logs.en.jpg)](assets/screenshots/usage-logs.en.jpg) |
-
----
-
-## 🤝 Trusted Partners
-
-<p align="center">
-  <em>No particular order</em>
-</p>
-
-<p align="center">
-  <a href="https://www.cherry-ai.com/" target="_blank">
-    <img src="./docs/images/cherry-studio.png" alt="Cherry Studio" height="80" />
-  </a><!--
-  --><a href="https://github.com/iOfficeAI/AionUi/" target="_blank">
-    <img src="./docs/images/aionui.png" alt="Aion UI" height="80" />
-  </a><!--
-  --><a href="https://bda.pku.edu.cn/" target="_blank">
-    <img src="./docs/images/pku.png" alt="Peking University" height="80" />
-  </a><!--
-  --><a href="https://www.aliyun.com/" target="_blank">
-    <img src="./docs/images/aliyun.png" alt="Alibaba Cloud" height="80" />
-  </a><!--
-  --><a href="https://io.net/" target="_blank">
-    <img src="./docs/images/io-net.png" alt="IO.NET" height="80" />
-  </a>
-</p>
+### 🛡️ 6. 安全加固与合规提示
+- **全链路安全加固**：补齐 PAT 路由权限校验、钱包与充值接口频控、兑换码并发锁与事务原子性、视频参数解析防 ReDoS 等多项安全修复。
+- **顶部区域使用提示横幅**：在控制台与公开页顶部提供醒目的区域使用提示横幅。
 
 ---
 
-## 🙏 Special Thanks
+## 🚀 快速部署
 
-<p align="center">
-  <a href="https://www.jetbrains.com/?from=new-api" target="_blank">
-    <img src="https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.png" alt="JetBrains Logo" width="120" />
-  </a>
-</p>
+使用 Docker Compose 即可快速启动，推荐通过环境变量开启本地画布素材存储：
 
-<p align="center">
-  <strong>Thanks to <a href="https://www.jetbrains.com/?from=new-api">JetBrains</a> for providing free open-source development license for this project</strong>
-</p>
-
----
-
-<a id="capabilities"></a>
-
-## Capabilities
-
-| Area | What you can do |
-| --- | --- |
-| Model access | Use OpenAI Chat Completions, Responses, Anthropic Messages, and Gemini APIs; stream responses and use tools, reasoning, and multimodal inputs where supported |
-| Routing | Configure model mappings, channel priorities and weights, retries, channel affinity, and multiple upstream keys |
-| Usage and costs | Manage quotas, subscriptions, usage logs, cache accounting, and expression-based pricing for different usage tiers |
-| Access control | Manage users, groups, fine-grained permissions, and API key restrictions; use OAuth/OIDC, passkeys, two-factor authentication, and login session management |
-| Asynchronous tasks | Extend image, video, and other task APIs with JavaScript plugins, including task status and output retrieval |
-| Web console | Configure channels and models, inspect usage and audit logs, and try models in the playground; available in English, Simplified Chinese, Traditional Chinese, French, Japanese, Russian, and Vietnamese |
-
-### Protocols and endpoints
-
-| Interface | Common endpoints |
-| --- | --- |
-| OpenAI Chat / Responses | `POST /v1/chat/completions`, `POST /v1/responses` |
-| Anthropic Messages | `POST /v1/messages` |
-| Gemini | `POST /v1beta/models/{model}:generateContent`, `POST /v1beta/models/{model}:streamGenerateContent` |
-| Realtime / Responses WebSocket | `GET /v1/realtime`, `GET /v1/responses` (WebSocket upgrade) |
-| Images / audio | `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/speech`, `/v1/audio/transcriptions`, `/v1/audio/translations` |
-| Embeddings / rerank | `POST /v1/embeddings`, `POST /v1/rerank` |
-| Task plugins | `POST /v1/tasks/{pluginKey}`, `GET /v1/tasks/{taskId}`, plus routes declared by each plugin |
-
-[RelayKit](./relaykit/README.md) provides request, response, and streaming conversion between the four text protocols. Available features depend on the channel, upstream model, and conversion path; protocol-specific tools and fields may not map exactly. WebSocket support also requires a compatible upstream and channel configuration.
-
-This README describes the current source tree. Check the release notes for the version you deploy.
-
-<a id="quick-start"></a>
-
-## Quick start
-
-### Try locally with Docker
-
-This starts a single instance with SQLite and binds it to localhost:
-
-```bash
-mkdir -p data
-docker run --name new-api -d --restart unless-stopped \
-  -p 127.0.0.1:3000:3000 \
-  -e TZ=Asia/Shanghai \
-  -v "$(pwd)/data:/data" \
-  calciumion/new-api:latest
+```yaml
+services:
+  new-api:
+    image: taffy/new-api:latest # 或自行使用仓库内 Dockerfile 构建
+    container_name: new-api
+    restart: always
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=Asia/Shanghai
+      - CANVAS_ASSET_STORAGE=local
+      # 数据库与 Redis 配置请按需填写 SQL_DSN / REDIS_CONN_STRING / SESSION_SECRET
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and complete the setup wizard to create the administrator account. The `data` directory persists the SQLite database across container replacements.
-
-### Make your first request
-
-1. Add a channel with your upstream API key, available models, and group assignment; run a channel test.
-2. Configure model pricing and ensure the user has quota or a valid subscription.
-3. Create an API key in the console with access to the same group and models.
-4. Set your client's base URL to `http://localhost:3000/v1` for OpenAI-compatible clients and use the **New API-issued key**.
-
-Set `NEW_API_KEY` in your shell to that key. List the models accessible to it:
+如需从源码自行构建镜像：
 
 ```bash
-curl --fail-with-body http://localhost:3000/v1/models \
-  -H "Authorization: Bearer ${NEW_API_KEY}"
+git clone https://github.com/Diana-Taffy/taffy-new-api.git
+cd taffy-new-api
+docker build -t taffy/new-api:latest .
 ```
 
-Then call Responses, replacing `your-enabled-model` with an enabled model that supports this interface:
-
-```bash
-curl --fail-with-body http://localhost:3000/v1/responses \
-  -H "Authorization: Bearer ${NEW_API_KEY}" \
-  -H "Content-Type: application/json" \
-  -d '{"model":"your-enabled-model","input":"Hello!"}'
-```
-
-<a id="deployment"></a>
-
-## Deployment
-
-### Docker Compose
-
-The repository's [Compose configuration](./docker-compose.yml) starts **New API + PostgreSQL + Redis** by default. It also contains examples for MySQL and a separate ClickHouse log database.
-
-```bash
-git clone https://github.com/QuantumNous/new-api.git
-cd new-api
-```
-
-Before starting, edit `docker-compose.yml`: replace the database and Redis example passwords in both the services and connection strings, and set a persistent random `SESSION_SECRET` (generate one with `openssl rand -hex 32`). For an HTTPS console, configure `SESSION_COOKIE_SECURE=true` and `SESSION_COOKIE_TRUSTED_URL` with its exact public HTTPS origin.
-
-```bash
-docker compose up -d
-docker compose logs -f new-api
-```
-
-### Storage and configuration
-
-| Component | Options |
-| --- | --- |
-| Main database | SQLite, MySQL ≥ 5.7.8, or PostgreSQL ≥ 9.6 |
-| Separate log database | Configure with `LOG_SQL_DSN`; also supports ClickHouse |
-| Cache | Optional Redis plus in-memory caching; use shared Redis when application nodes need shared rate limits |
-| Container platforms | Linux amd64 / arm64 |
-
-| Variable | Purpose |
-| --- | --- |
-| `SQL_DSN` | Main database connection; unset uses SQLite |
-| `LOG_SQL_DSN` | Optional separate log database connection |
-| `REDIS_CONN_STRING` | Redis connection string |
-| `SESSION_SECRET` | Persistent authentication secret; all nodes must use the same value |
-| `CRYPTO_SECRET` | Defaults to `SESSION_SECRET`; nodes sharing Redis must use the same effective value |
-| `SESSION_COOKIE_SECURE` | Set to `true` for an HTTPS console; enables Secure refresh cookies and strict refresh/logout origin checks |
-| `SESSION_COOKIE_TRUSTED_URL` | Required in Secure mode: comma-separated exact HTTPS origins, without paths or wildcards; leave unset for local HTTP |
-| `TRUSTED_PROXIES` | Trusted reverse-proxy IPs/CIDRs, or `none`; explicitly configure for your network |
-
-See the [environment example](./.env.example), [environment reference](https://docs.newapi.ai/en/docs/installation/config-maintenance/environment-variables), and [authentication and session guide](./docs/authentication.md) for full configuration. Configure container variables in Compose's `environment` or `env_file`; copying `.env.example` alone does not inject variables into the container.
-
-For production, put the console behind HTTPS and configure your reverse proxy for streaming and WebSocket upgrades. Persist and back up the database and mounted data. Multi-node deployments must share the main database and authentication secrets; separate Redis instances or in-memory rate limiters count limits independently per node. The session guide describes propagation behavior for each topology.
-
-Pin an image version from [Releases](https://github.com/QuantumNous/new-api/releases), review its upgrade notes, and back up before upgrading. The `latest` tag follows published builds and can change; migrations and compatibility must be assessed for your existing installation.
-
-<a id="development"></a>
-
-## Development and extensions
-
-The backend uses Go and Gin. The web console uses React 19, TypeScript, Rsbuild, TanStack, and Tailwind CSS 4. Use Bun for frontend dependencies and scripts; see [go.mod](./go.mod) for the Go language baseline and [Dockerfile](./Dockerfile) for the container build toolchain.
-
-Build the frontend before starting the backend, which embeds `web/dist`:
-
-```bash
-# Repository root
-cd web
-bun install --frozen-lockfile
-bun run build
-cd ..
-go run .
-```
-
-In a second terminal, start the frontend development server:
-
-```bash
-cd web
-bun run dev -- --port 5173
-```
-
-Open [http://localhost:5173](http://localhost:5173); the development server proxies API requests to the backend on port 3000. For a containerized development backend, see [docker-compose.dev.yml](./docker-compose.dev.yml) and the `make dev` target in [makefile](./makefile).
-
-| Location | Responsibility |
-| --- | --- |
-| `router/`, `middleware/`, `controller/` | HTTP routes, access checks, and API handlers |
-| `relay/` | Upstream adapters and request routing |
-| `service/`, `model/` | Business logic and persistence |
-| [relaykit/](./relaykit/README.md) | Independently buildable Go module for protocol DTOs and conversions |
-| [plugins/tasks/](./plugins/tasks/) | JavaScript task plugins; see [Task Plugin API v1](./pluginkit/v1.md) for authoring and host boundaries |
-| `web/` | Web console; see [frontend conventions](./web/AGENTS.md) |
-| [electron/](./electron/README.md) | Desktop wrapper and packaging |
-
-Read [AGENTS.md](./AGENTS.md) before contributing. Run checks appropriate to your change, including `make test` for the Go modules and `bun check -b`, `bun run lint`, `bun run test`, and `bun run build` in `web/` for frontend changes. Changes to RelayKit must also pass `GOWORK=off go build ./...` from `relaykit/`.
-
-<a id="documentation"></a>
-
-## Documentation and community
-
-| Resource | Link |
-| --- | --- |
-| Official documentation | [Guides](https://docs.newapi.ai/en/docs) · [Installation](https://docs.newapi.ai/en/docs/installation) · [API reference](https://docs.newapi.ai/en/docs/api) |
-| Project exploration | [DeepWiki](https://deepwiki.com/QuantumNous/new-api) |
-| Questions and discussion | [FAQ](https://docs.newapi.ai/en/docs/support/faq) · [Community](https://docs.newapi.ai/en/docs/support/community-interaction) |
-| Bugs and feature requests | [GitHub Issues](https://github.com/QuantumNous/new-api/issues) |
-| Security reports | Follow the [security policy](./.github/SECURITY.md) for private reporting |
-
-For bug reports, include the version, deployment method, reproduction steps, and redacted logs. Documentation, translations, provider integrations, and focused regression tests are all welcome contributions.
+> 更多基础环境变量、数据库及反向代理配置可参考上游官方文档：[docs.newapi.ai](https://docs.newapi.ai/zh/docs)。
 
 ---
 
-## 🔗 Related Projects
+## 🙏 开源致谢（上游与集成项目）
 
-### Upstream Projects
+本项目站在以下优秀开源项目的肩膀上构建，特此向原作者与社区致谢：
 
-| Project | Description |
-|------|------|
-| [One API](https://github.com/songquanpeng/one-api) | Original project base |
-| [Midjourney-Proxy](https://github.com/novicezk/midjourney-proxy) | Midjourney interface support |
-| [QuantumNous/new-api](https://github.com/QuantumNous/new-api) | Upstream AI gateway base (forked from this repository) |
-| [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) | Embedded Infinite Canvas (无限画布) frontend & workflow |
-| [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield) | Embedded Video Studio (视频创作台 / OpenHiggsfield) frontend |
-
-### Supporting Tools
-
-| Project | Description |
-|------|------|
-| [new-api-key-tool](https://github.com/Calcium-Ion/new-api-key-tool) | Key quota query tool |
-| [new-api-horizon](https://github.com/Calcium-Ion/new-api-horizon) | New API high-performance optimized version |
+| 项目 | 仓库地址 | 说明 |
+|------|----------|------|
+| **New API** | [QuantumNous/new-api](https://github.com/QuantumNous/new-api) | 核心 AI 网关框架（本仓库 Fork 自此项目，基于 [One API](https://github.com/songquanpeng/one-api)） |
+| **Infinite Canvas** | [basketikun/infinite-canvas](https://github.com/basketikun/infinite-canvas) | 内置「无限画布」（`/canvas`）前端与创意工作流来源 |
+| **OpenHiggsfield** | [wide-trace/open-higgsfield](https://github.com/wide-trace/open-higgsfield) | 内置「视频创作台」（`/create`）前端与创作工作流来源 |
 
 ---
 
-## 📜 License
+## 📜 许可证与署名声明
 
-This project is licensed under the [GNU Affero General Public License v3.0 (AGPLv3)](./LICENSE).
+本项目遵循上游 [GNU Affero 通用公共许可证 v3.0 (AGPLv3)](./LICENSE) 开源。
 
-Additional terms under AGPLv3 Section 7 apply. Modified versions must preserve
-the author attribution notice `Frontend design and development by New API
-contributors.` in the appropriate legal notices and in any prominent about,
-legal, footer, or attribution location presented by the user interface.
-
-Modified versions that present a user interface must also preserve a visible
-link to the original project: <https://github.com/QuantumNous/new-api>.
-
-This is an open-source project developed based on [One API](https://github.com/songquanpeng/one-api) (MIT License).
-
-If your organization's policies do not permit the use of AGPLv3-licensed software, or if you wish to avoid the open-source obligations of AGPLv3, please contact us at: [support@quantumnous.com](mailto:support@quantumnous.com)
-
-See [NOTICE](./NOTICE) and [third-party licenses](./THIRD-PARTY-LICENSES.md) for attribution and dependency notices.
-
----
-
-## 🌟 Star History
-
-<div align="center">
-
-[![Star History Chart](https://api.star-history.com/svg?repos=Calcium-Ion/new-api&type=Date)](https://star-history.com/#Calcium-Ion/new-api&Date)
-
-</div>
-
----
-
-<div align="center">
-
-### 💖 Thank you for using New API
-
-If this project is helpful to you, welcome to give us a ⭐️ Star！
-
-**[Official Documentation](https://docs.newapi.ai/en/docs)** • **[Issue Feedback](https://github.com/Calcium-Ion/new-api/issues)** • **[Latest Release](https://github.com/Calcium-Ion/new-api/releases)**
-
-<sub>Built with ❤️ by QuantumNous</sub>
-
-</div>
+根据 AGPLv3 第 7 条及上游 [NOTICE](./NOTICE) 要求，保留以下声明：
+- `Frontend design and development by New API contributors.`
+- 原始项目地址：<https://github.com/QuantumNous/new-api>
+- 第三方依赖许可详见 [THIRD-PARTY-LICENSES.md](./THIRD-PARTY-LICENSES.md)。
