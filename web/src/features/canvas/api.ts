@@ -16,11 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { getUserGroups } from '@/lib/api'
 import {
   createApiKey,
   fetchTokenKey,
+  fetchTokenKeysBatch,
   searchApiKeys,
   updateApiKey,
+  updateApiKeyStatus,
 } from '@/features/keys/api'
 import type { ApiKey, ApiKeyFormData, ApiResponse } from '@/features/keys/types'
 
@@ -60,6 +63,21 @@ export type CanvasChannelsResult = {
   failures: CanvasChannelFailure[]
 }
 
+const TOKEN_STATUS_ENABLED = 1
+
+type ResolvedChannelPlan = {
+  plan: CanvasChannelPlan
+  group: string
+}
+
+type PreparedChannelToken = {
+  group: string
+  purpose: CanvasChannelPurpose
+  tokenName: string
+  tokenId: number
+  priority: number
+}
+
 /** Throw the server-provided reason when an API call reports `success: false`. */
 function ensureSuccess(
   response: ApiResponse<unknown>,
@@ -71,9 +89,12 @@ function ensureSuccess(
 }
 
 /** New tokens must be unlimited and non-expiring so the canvas never stops working. */
-function buildCanvasTokenPayload(plan: CanvasChannelPlan): ApiKeyFormData {
+function buildCanvasTokenPayload(
+  tokenName: string,
+  group: string
+): ApiKeyFormData {
   return {
-    name: plan.tokenName,
+    name: tokenName,
     remain_quota: 0,
     expired_time: -1,
     unlimited_quota: true,
@@ -82,19 +103,74 @@ function buildCanvasTokenPayload(plan: CanvasChannelPlan): ApiKeyFormData {
     allow_ips: '',
     allow_user_quota_query: true,
     // The group is what makes `/v1/models` report this purpose's models.
-    group: plan.group,
+    group,
     auto_groups: [],
     cross_group_retry: false,
   }
 }
 
 /**
- * Find a canvas token by exact name.
+ * Resolve which configured plans apply to the current user based on their usable groups.
  *
- * The search endpoint matches substrings, so the result is filtered again: a token
- * called `canvas-image-copy` must never be reused for the image channel. Several tokens
- * can share a name (earlier builds recreated them on every handshake), so the newest one
- * wins: it is the one whose group the current plan matches.
+ * When `/api/user/self/groups` succeeds, plans whose primary group and aliases do not
+ * exist for the user are skipped up front so we do not waste token-creation requests on
+ * forbidden or non-existent groups. If the group lookup fails, we degrade gracefully to
+ * each plan's primary group.
+ */
+async function resolveApplicablePlans(): Promise<ResolvedChannelPlan[]> {
+  let usableGroups: Set<string> | null = null
+  try {
+    const response = await getUserGroups()
+    if (response.success && response.data && typeof response.data === 'object') {
+      const keys = Object.keys(response.data)
+      if (keys.length > 0) {
+        usableGroups = new Set(keys)
+      }
+    }
+  } catch {
+    usableGroups = null
+  }
+
+  const resolved: ResolvedChannelPlan[] = []
+  for (const plan of CANVAS_PLATFORM_CHANNELS) {
+    if (!usableGroups) {
+      resolved.push({ plan, group: plan.group })
+      continue
+    }
+    const candidates = [plan.group, ...(plan.groupAliases ?? [])]
+    const matchedGroup = candidates.find((name) => usableGroups.has(name))
+    if (matchedGroup) {
+      resolved.push({ plan, group: matchedGroup })
+    }
+  }
+  return resolved
+}
+
+/**
+ * Load all existing `canvas-*` tokens in a single search request to avoid triggering
+ * `SearchRateLimit` with one search per channel.
+ */
+async function loadExistingCanvasTokens(): Promise<Map<string, ApiKey>> {
+  const response = await searchApiKeys({
+    keyword: 'canvas-',
+    p: 1,
+    size: 50,
+  })
+  ensureSuccess(response, CANVAS_ERROR_MESSAGES.loadTokens)
+  const items = response.data?.items ?? []
+  const byName = new Map<string, ApiKey>()
+  for (const item of items) {
+    const existing = byName.get(item.name)
+    if (!existing || item.id > existing.id) {
+      byName.set(item.name, item)
+    }
+  }
+  return byName
+}
+
+/**
+ * Find a canvas token by exact name (used only as a fallback when `createApiKey`
+ * does not return the newly created token record directly).
  */
 async function findCanvasToken(tokenName: string): Promise<ApiKey | null> {
   const response = await searchApiKeys({
@@ -110,82 +186,155 @@ async function findCanvasToken(tokenName: string): Promise<ApiKey | null> {
 }
 
 /**
- * Read (creating it when missing) the API key of a single platform channel.
- *
- * A dedicated token per group keeps canvas spending attributable in the usage logs
- * instead of mixing every purpose into the user's own keys.
+ * Ensure a dedicated, enabled, unlimited token exists for a single resolved channel plan.
  */
-async function ensureChannelToken(plan: CanvasChannelPlan): Promise<CanvasChannel> {
-  let token = await findCanvasToken(plan.tokenName)
+async function ensureChannelTokenRecord(
+  resolved: ResolvedChannelPlan,
+  existingTokens: Map<string, ApiKey>
+): Promise<PreparedChannelToken> {
+  const { plan, group } = resolved
+  let token = existingTokens.get(plan.tokenName) ?? null
 
   if (!token) {
-    const created = await createApiKey(buildCanvasTokenPayload(plan))
+    const created = await createApiKey(
+      buildCanvasTokenPayload(plan.tokenName, group)
+    )
     ensureSuccess(created, CANVAS_ERROR_MESSAGES.createToken)
-    token = await findCanvasToken(plan.tokenName)
-  } else if ((token.group ?? '') !== plan.group) {
-    // The group is what decides which models `/v1/models` reports, so a token left over
-    // from an older group list has to be re-pointed instead of silently reused.
-    const updated = await updateApiKey({
-      ...buildCanvasTokenPayload(plan),
-      id: token.id,
-    })
-    ensureSuccess(updated, CANVAS_ERROR_MESSAGES.createToken)
-    token = updated.data ?? { ...token, group: plan.group }
+    if (created.data && typeof created.data.id === 'number' && created.data.id > 0) {
+      token = created.data
+    } else {
+      token = await findCanvasToken(plan.tokenName)
+    }
+  } else {
+    const needsConfigUpdate =
+      (token.group ?? '') !== group ||
+      !token.unlimited_quota ||
+      token.expired_time !== -1
+    if (needsConfigUpdate) {
+      // Re-point tokens left over from an older group name (e.g. `生图组` -> `画图组`)
+      // and ensure quota/expiry settings remain canvas-safe.
+      const updated = await updateApiKey({
+        ...buildCanvasTokenPayload(plan.tokenName, group),
+        id: token.id,
+      })
+      ensureSuccess(updated, CANVAS_ERROR_MESSAGES.createToken)
+      token = updated.data ?? {
+        ...token,
+        group,
+        unlimited_quota: true,
+        expired_time: -1,
+      }
+    }
+
+    if (token.status !== TOKEN_STATUS_ENABLED) {
+      const enabled = await updateApiKeyStatus(token.id, TOKEN_STATUS_ENABLED)
+      ensureSuccess(enabled, CANVAS_ERROR_MESSAGES.createToken)
+      token = enabled.data ?? { ...token, status: TOKEN_STATUS_ENABLED }
+    }
   }
 
   if (!token) {
     throw new Error(CANVAS_ERROR_MESSAGES.createToken)
   }
 
-  const keyResponse = await fetchTokenKey(token.id)
-  const apiKey = keyResponse.data?.key
-  if (!keyResponse.success || !apiKey) {
-    throw new Error(keyResponse.message || CANVAS_ERROR_MESSAGES.readToken)
-  }
+  existingTokens.set(plan.tokenName, token)
 
   return {
-    group: plan.group,
+    group,
     purpose: plan.purpose,
     tokenName: plan.tokenName,
     tokenId: token.id,
-    apiKey,
     priority: plan.priority,
   }
 }
 
 /**
- * Prepare one channel per configured group.
- *
- * A group that fails (deleted group, revoked permission, token cap reached) is skipped
- * and reported in `failures`: the remaining channels still work, so a single broken
- * group can never take the whole canvas down. Only when *no* channel can be prepared is
- * the failure raised to the caller.
+ * Fetch unmasked API keys for all prepared tokens, preferring the batch endpoint
+ * (one `CriticalRateLimit` request instead of N) with sequential fallback.
  */
-export async function ensureCanvasChannels(): Promise<CanvasChannelsResult> {
-  const results = await Promise.allSettled(
-    CANVAS_PLATFORM_CHANNELS.map((plan) => ensureChannelToken(plan))
-  )
-
+async function resolveTokenKeys(
+  prepared: PreparedChannelToken[]
+): Promise<{ channels: CanvasChannel[]; failures: CanvasChannelFailure[] }> {
   const channels: CanvasChannel[] = []
   const failures: CanvasChannelFailure[] = []
+  if (prepared.length === 0) {
+    return { channels, failures }
+  }
 
-  results.forEach((result, index) => {
-    const plan = CANVAS_PLATFORM_CHANNELS[index]
-    if (result.status === 'fulfilled') {
-      channels.push(result.value)
-      return
+  let batchKeys: Record<number, string> = {}
+  try {
+    const batchResp = await fetchTokenKeysBatch(
+      prepared.map((item) => item.tokenId)
+    )
+    if (batchResp.success && batchResp.data?.keys) {
+      batchKeys = batchResp.data.keys
     }
-    const reason =
-      result.reason instanceof Error
-        ? result.reason.message
-        : String(result.reason)
-    failures.push({
-      group: plan.group,
-      purpose: plan.purpose,
-      tokenName: plan.tokenName,
-      reason,
-    })
-  })
+  } catch {
+    batchKeys = {}
+  }
+
+  for (const item of prepared) {
+    const keyFromBatch = batchKeys[item.tokenId]
+    if (keyFromBatch) {
+      channels.push({ ...item, apiKey: keyFromBatch })
+      continue
+    }
+
+    try {
+      const keyResponse = await fetchTokenKey(item.tokenId)
+      const apiKey = keyResponse.data?.key
+      if (!keyResponse.success || !apiKey) {
+        throw new Error(keyResponse.message || CANVAS_ERROR_MESSAGES.readToken)
+      }
+      channels.push({ ...item, apiKey })
+    } catch (error) {
+      failures.push({
+        group: item.group,
+        purpose: item.purpose,
+        tokenName: item.tokenName,
+        reason: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  return { channels, failures }
+}
+
+/**
+ * Prepare one channel per applicable configured group.
+ *
+ * Plans are processed sequentially after a single token search and resolved via a single
+ * batch key lookup so opening the canvas does not burst into rate limits. A group that
+ * fails (revoked permission, token cap reached) is recorded in `failures` while the
+ * remaining channels continue working.
+ */
+export async function ensureCanvasChannels(): Promise<CanvasChannelsResult> {
+  const plans = await resolveApplicablePlans()
+  if (plans.length === 0) {
+    throw new Error(CANVAS_ERROR_MESSAGES.createToken)
+  }
+
+  const existingTokens = await loadExistingCanvasTokens()
+  const prepared: PreparedChannelToken[] = []
+  const failures: CanvasChannelFailure[] = []
+
+  for (const resolved of plans) {
+    try {
+      const record = await ensureChannelTokenRecord(resolved, existingTokens)
+      prepared.push(record)
+    } catch (error) {
+      failures.push({
+        group: resolved.group,
+        purpose: resolved.plan.purpose,
+        tokenName: resolved.plan.tokenName,
+        reason: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  const resolvedKeys = await resolveTokenKeys(prepared)
+  const channels = resolvedKeys.channels
+  failures.push(...resolvedKeys.failures)
 
   if (channels.length === 0) {
     throw new Error(CANVAS_ERROR_MESSAGES.createToken)

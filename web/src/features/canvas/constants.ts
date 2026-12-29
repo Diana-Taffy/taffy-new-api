@@ -43,8 +43,13 @@ export type CanvasChannelPurpose = 'text' | 'image' | 'video'
  * channel name shown inside the canvas.
  */
 export type CanvasChannelPlan = {
-  /** new-api group whose channels/models this token can reach. */
+  /** Primary new-api group whose channels/models this token can reach. */
   group: string
+  /**
+   * Optional fallback group names checked in order after `group` when the
+   * deployment uses a different naming convention (e.g. `画图组` vs `生图组`).
+   */
+  groupAliases?: readonly string[]
   /** Canvas side purpose; every model of the channel inherits it. */
   purpose: CanvasChannelPurpose
   /** Stable token name, so usage logs stay attributable per purpose. */
@@ -70,7 +75,13 @@ export const CANVAS_PLATFORM_CHANNELS: readonly CanvasChannelPlan[] = [
   { group: 'claude-kiro', purpose: 'text', tokenName: 'canvas-text-kiro', priority: 2 },
   { group: '视频组', purpose: 'video', tokenName: 'canvas-video', priority: 0 },
   { group: '低价组', purpose: 'video', tokenName: 'canvas-video-low', priority: 1 },
-  { group: '生图组', purpose: 'image', tokenName: 'canvas-image', priority: 0 },
+  {
+    group: '画图组',
+    groupAliases: ['生图组'],
+    purpose: 'image',
+    tokenName: 'canvas-image',
+    priority: 0,
+  },
 ]
 
 /** Public path of the embedded canvas app (must match the build `VITE_BASE`). */
