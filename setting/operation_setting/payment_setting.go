@@ -22,6 +22,9 @@ type PaymentSetting struct {
 	EpaySignType           string `json:"epay_sign_type"`
 	EpayMerchantPrivateKey string `json:"epay_merchant_private_key"`
 	EpayPlatformPublicKey  string `json:"epay_platform_public_key"`
+
+	// 充值返利活动配置
+	TopUpBonus TopUpBonusConfig `json:"topup_bonus"`
 }
 
 const CurrentComplianceTermsVersion = "v1"
@@ -41,6 +44,7 @@ var paymentSetting = PaymentSetting{
 	AmountDiscount: map[int]float64{},
 	// 没有保存过签名方式的站点按 MD5 运行，升级后行为不变。
 	EpaySignType: EpaySignTypeMD5,
+	TopUpBonus:   DefaultTopUpBonusConfig(),
 }
 
 func init() {

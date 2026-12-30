@@ -43,7 +43,10 @@ import {
   getPaymentIcon,
   getMinTopupAmount,
   calculatePresetPricing,
+  evaluateTopUpBonusPreview,
+  formatBonusPercent,
 } from '../lib'
+import { formatLocalCurrencyAmount } from '@/lib/currency'
 import type {
   PaymentMethod,
   PresetAmount,
@@ -321,6 +324,97 @@ export function RechargeFormCard({
                     )}
                   </div>
                 </div>
+                {topupInfo?.topup_bonus?.active &&
+                  !calculating &&
+                  topupAmount > 0 &&
+                  (() => {
+                    const effectivePayMoney =
+                      paymentAmount > 0
+                        ? paymentAmount
+                        : topupAmount *
+                          priceRatio *
+                          (topupInfo.discount?.[topupAmount] || 1)
+                    if (effectivePayMoney <= 0) return null
+                    const bonusPreview = evaluateTopUpBonusPreview(
+                      topupInfo.topup_bonus,
+                      topupAmount,
+                      effectivePayMoney
+                    )
+                    if (bonusPreview.eligible) {
+                      return (
+                        <div className='flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200/80 bg-rose-50/75 px-3 py-2 text-xs text-rose-800 dark:border-rose-500/30 dark:bg-rose-950/35 dark:text-rose-200'>
+                          <span className='inline-flex items-center gap-1.5 font-medium'>
+                            <Gift className='h-3.5 w-3.5 text-rose-600 dark:text-rose-400' />
+                            命中活动返利 +{formatBonusPercent(bonusPreview.rate)}
+                            ：预计额外获赠{' '}
+                            <strong className='font-bold text-rose-600 dark:text-rose-300'>
+                              +
+                              {formatLocalCurrencyAmount(
+                                bonusPreview.bonusUnits * usdExchangeRate,
+                                {
+                                  digitsLarge: 2,
+                                  digitsSmall: 2,
+                                  abbreviate: false,
+                                }
+                              )}
+                            </strong>
+                          </span>
+                          <span className='font-semibold tabular-nums'>
+                            预计总到账{' '}
+                            {formatLocalCurrencyAmount(
+                              bonusPreview.totalUnits * usdExchangeRate,
+                              {
+                                digitsLarge: 2,
+                                digitsSmall: 2,
+                                abbreviate: false,
+                              }
+                            )}
+                          </span>
+                        </div>
+                      )
+                    }
+                    if (bonusPreview.exceedsMaxPayAmount) {
+                      return (
+                        <div className='rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200'>
+                          当前单笔实付已超过活动单笔上限（
+                          {formatLocalCurrencyAmount(
+                            topupInfo.topup_bonus.max_pay_amount,
+                            {
+                              digitsLarge: 2,
+                              digitsSmall: 2,
+                              abbreviate: false,
+                            }
+                          )}
+                          ），本单不参与返利活动。
+                        </div>
+                      )
+                    }
+                    if (bonusPreview.nextTier) {
+                      const sym =
+                        topupInfo.topup_bonus.threshold_mode === 'gte'
+                          ? '≥'
+                          : '>'
+                      return (
+                        <div className='rounded-lg border border-amber-200/80 bg-amber-50/60 px-3 py-2 text-xs text-amber-900/90 dark:border-amber-500/25 dark:bg-amber-950/25 dark:text-amber-200'>
+                          单笔实付 {sym}{' '}
+                          {formatLocalCurrencyAmount(
+                            bonusPreview.nextTier.min_amount,
+                            {
+                              digitsLarge: 2,
+                              digitsSmall: 2,
+                              abbreviate: false,
+                            }
+                          )}{' '}
+                          即可解锁{' '}
+                          <strong className='text-rose-600 dark:text-rose-300'>
+                            +{formatBonusPercent(bonusPreview.nextTier.rate)}
+                          </strong>{' '}
+                          自动返利
+                        </div>
+                      )
+                    }
+                    return null
+                  })()}
               </div>
 
               <div className='space-y-2.5 sm:space-y-3'>

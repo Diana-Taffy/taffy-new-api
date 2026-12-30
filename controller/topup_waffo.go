@@ -161,7 +161,9 @@ func RequestWaffoPay(c *gin.Context) {
 		return
 	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
+	baseQuota, quotaErr := validateTopUpQuota(req.Amount)
+	if quotaErr != nil {
+		paymentError(c, quotaErr)
 		return
 	}
 
@@ -210,6 +212,19 @@ func RequestWaffoPay(c *gin.Context) {
 		return
 	}
 
+	nowUnix := time.Now().Unix()
+	bonusCalc := operation_setting.CalculateTopUpBonus(
+		operation_setting.GetTopUpBonusConfig(),
+		model.PaymentProviderWaffo,
+		payMoney,
+		baseQuota,
+		nowUnix,
+	)
+	if err := model.ValidateTopUpQuotaCapacity(id, bonusCalc.TotalQuota); err != nil {
+		paymentError(c, err)
+		return
+	}
+
 	// 生成唯一订单号，paymentRequestId 与 merchantOrderId 保持一致，简化追踪
 	merchantOrderId := fmt.Sprintf("WAFFO-%d-%d-%s", id, time.Now().UnixMilli(), randstr.String(6))
 	paymentRequestId := merchantOrderId
@@ -225,10 +240,12 @@ func RequestWaffoPay(c *gin.Context) {
 		UserId:          id,
 		Amount:          amount,
 		Money:           payMoney,
+		BonusRate:       bonusCalc.Rate,
+		BonusQuota:      int64(bonusCalc.BonusQuota),
 		TradeNo:         merchantOrderId,
 		PaymentMethod:   model.PaymentMethodWaffo,
 		PaymentProvider: model.PaymentProviderWaffo,
-		CreateTime:      time.Now().Unix(),
+		CreateTime:      nowUnix,
 		Status:          common.TopUpStatusPending,
 	}
 	if err := topUp.Insert(); err != nil {

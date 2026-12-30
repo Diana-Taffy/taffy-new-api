@@ -262,10 +262,11 @@ func updateConfigFromMap(config any, configMap map[string]string) error {
 			}
 			field.Set(fresh.Elem())
 		case reflect.Slice, reflect.Struct:
-			err := json.Unmarshal([]byte(strValue), field.Addr().Interface())
-			if err != nil {
+			fresh := reflect.New(field.Type())
+			if err := json.Unmarshal([]byte(strValue), fresh.Interface()); err != nil {
 				continue
 			}
+			field.Set(fresh.Elem())
 		}
 	}
 

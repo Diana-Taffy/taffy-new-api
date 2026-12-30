@@ -99,9 +99,24 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		return
 	}
 	chargedMoney := GetChargedAmount(float64(req.Amount), *user)
-	if rejectInvalidCreditedQuota(c, id,
+	baseQuota, quotaErr := validateCreditedQuota(
 		decimal.NewFromFloat(chargedMoney).Mul(decimal.NewFromFloat(common.QuotaPerUnit)),
-	) {
+	)
+	if quotaErr != nil {
+		paymentError(c, quotaErr)
+		return
+	}
+	payMoney := getStripePayMoney(float64(req.Amount), user.Group)
+	nowUnix := time.Now().Unix()
+	bonusCalc := operation_setting.CalculateTopUpBonus(
+		operation_setting.GetTopUpBonusConfig(),
+		model.PaymentProviderStripe,
+		payMoney,
+		baseQuota,
+		nowUnix,
+	)
+	if err := model.ValidateTopUpQuotaCapacity(id, bonusCalc.TotalQuota); err != nil {
+		paymentError(c, err)
 		return
 	}
 
@@ -117,10 +132,12 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		UserId:          id,
 		Amount:          req.Amount,
 		Money:           chargedMoney,
+		BonusRate:       bonusCalc.Rate,
+		BonusQuota:      int64(bonusCalc.BonusQuota),
 		TradeNo:         referenceId,
 		PaymentMethod:   model.PaymentMethodStripe,
 		PaymentProvider: model.PaymentProviderStripe,
-		CreateTime:      time.Now().Unix(),
+		CreateTime:      nowUnix,
 		Status:          common.TopUpStatusPending,
 	}
 	err = topUp.Insert()
@@ -129,7 +146,7 @@ func (*StripeAdaptor) RequestPay(c *gin.Context, req *StripePayRequest) {
 		paymentError(c, common.NewMessage("Failed to create order"))
 		return
 	}
-	logger.LogInfo(c.Request.Context(), common.LogText("Stripe top-up order created user_id=%d trade_no=%s amount=%d money=%.2f", id, referenceId, req.Amount, chargedMoney))
+	logger.LogInfo(c.Request.Context(), common.LogText("Stripe top-up order created user_id=%d trade_no=%s amount=%d money=%.2f bonus_rate=%.4f bonus_quota=%d", id, referenceId, req.Amount, chargedMoney, bonusCalc.Rate, bonusCalc.BonusQuota))
 	c.JSON(http.StatusOK, gin.H{
 		"message": "success",
 		"data": gin.H{

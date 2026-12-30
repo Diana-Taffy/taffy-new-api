@@ -134,6 +134,7 @@ func InitOptionMap() {
 	common.OptionMap["AutoGroups"] = setting.AutoGroups2JsonString()
 	common.OptionMap["PinnedGroups"] = setting.PinnedGroups2JSONString()
 	common.OptionMap["PinnedModels"] = setting.PinnedModels2JSONString()
+	common.OptionMap["NewCanvasURL"] = setting.GetNewCanvasURL()
 	common.OptionMap["DefaultUseAutoGroup"] = strconv.FormatBool(setting.DefaultUseAutoGroup)
 	common.OptionMap["MaxTokenAutoGroups"] = strconv.Itoa(setting.GetMaxTokenAutoGroups())
 	common.OptionMap["PayMethods"] = operation_setting.PayMethods2JsonString()
@@ -307,6 +308,9 @@ func validateOptionValue(key string, value string) error {
 	}
 	if key == "PinnedModels" {
 		return setting.ValidatePinnedModelsJSONString(value)
+	}
+	if key == "NewCanvasURL" {
+		return setting.ValidateNewCanvasURL(value)
 	}
 	return nil
 }
@@ -562,6 +566,8 @@ func updateOptionMap(key string, value string) (err error) {
 		err = setting.UpdatePinnedGroupsByJSONString(value)
 	case "PinnedModels":
 		err = setting.UpdatePinnedModelsByJSONString(value)
+	case "NewCanvasURL":
+		err = setting.UpdateNewCanvasURL(value)
 	case "MaxTokenAutoGroups":
 		err = setting.UpdateMaxTokenAutoGroups(value)
 	case "CustomCallbackAddress":

@@ -25,6 +25,7 @@ import type { TFunction } from 'i18next'
 type BaseNavItem = {
   title: string
   badge?: string
+  highlight?: 'gold'
   icon?: React.ElementType
   activeUrls?: (LinkProps['to'] | (string & {}))[]
   configUrls?: (LinkProps['to'] | (string & {}))[]
@@ -41,6 +42,7 @@ type BaseNavItem = {
  */
 export type NavLink = BaseNavItem & {
   url: LinkProps['to'] | (string & {})
+  external?: boolean
   items?: never
   type?: never
 }

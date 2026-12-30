@@ -115,6 +115,46 @@ export interface WaffoPayMethod {
   payMethodName?: string
 }
 
+export interface TopUpBonusTier {
+  min_amount: number
+  rate: number
+}
+
+export interface TopUpBonusPreset {
+  amount: number
+  label?: string
+}
+
+export interface RecentTopUpBonusItem {
+  masked_username: string
+  money: number
+  amount: number
+  bonus_rate: number
+  bonus_quota: number
+  complete_time: number
+}
+
+export interface TopUpBonusInfo {
+  enabled: boolean
+  active: boolean
+  title: string
+  badge_text: string
+  sub_badge_text: string
+  description: string
+  footer_note: string
+  start_time: number
+  end_time: number
+  server_time: number
+  threshold_mode: 'gt' | 'gte' | string
+  max_pay_amount: number
+  max_bonus_amount: number
+  applicable_providers: string[]
+  tiers: TopUpBonusTier[]
+  presets: TopUpBonusPreset[]
+  show_recent_ticker: boolean
+  recent_bonuses: RecentTopUpBonusItem[]
+}
+
 /**
  * Topup configuration information
  */
@@ -155,6 +195,8 @@ export interface TopupInfo {
   payment_compliance_confirmed?: boolean
   /** Current compliance terms version */
   payment_compliance_terms_version?: string
+  /** Top-up bonus promotion config and runtime status */
+  topup_bonus?: TopUpBonusInfo
 }
 
 /**
@@ -286,6 +328,8 @@ export interface WalletRechargeRecord {
   source: Exclude<WalletRechargeSource, 'all'>
   action: 'topup' | 'add' | 'subtract' | 'override' | string
   quota_delta: number
+  bonus_quota?: number
+  bonus_rate?: number
   money?: number
   payment_method?: string
   trade_no?: string

@@ -33,8 +33,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { formatLocalCurrencyAmount } from '@/lib/currency'
 
 import { DEFAULT_DISCOUNT_RATE } from '../../constants'
-import { formatCurrency, getPaymentIcon } from '../../lib'
-import type { PaymentMethod } from '../../types'
+import {
+  evaluateTopUpBonusPreview,
+  formatBonusPercent,
+  formatCurrency,
+  getPaymentIcon,
+} from '../../lib'
+import type { PaymentMethod, TopUpBonusInfo } from '../../types'
 
 interface PaymentConfirmDialogProps {
   open: boolean
@@ -47,6 +52,7 @@ interface PaymentConfirmDialogProps {
   processing: boolean
   discountRate?: number
   usdExchangeRate?: number
+  topupBonus?: TopUpBonusInfo
 }
 
 export function PaymentConfirmDialog({
@@ -60,11 +66,18 @@ export function PaymentConfirmDialog({
   processing,
   discountRate = DEFAULT_DISCOUNT_RATE,
   usdExchangeRate = 1,
+  topupBonus,
 }: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
   const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
   const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
   const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
+  const bonusPreview = evaluateTopUpBonusPreview(
+    topupBonus,
+    topupAmount,
+    paymentAmount,
+    paymentMethod?.type
+  )
 
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -118,6 +131,40 @@ export function PaymentConfirmDialog({
                 <span className='text-muted-foreground'>{t('You save')}</span>
                 <span className='font-semibold text-green-600'>
                   {formatCurrency(discountAmount)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {bonusPreview.eligible && !calculating && (
+            <div className='space-y-1.5 rounded-lg border border-rose-200/80 bg-rose-50/75 p-3 dark:border-rose-500/30 dark:bg-rose-950/35'>
+              <div className='flex items-center justify-between text-sm'>
+                <span className='text-rose-700 dark:text-rose-300'>
+                  活动返利（+{formatBonusPercent(bonusPreview.rate)}）
+                </span>
+                <span className='font-semibold text-rose-600 tabular-nums dark:text-rose-300'>
+                  +
+                  {formatLocalCurrencyAmount(
+                    bonusPreview.bonusUnits * usdExchangeRate,
+                    {
+                      digitsLarge: 2,
+                      digitsSmall: 2,
+                      abbreviate: false,
+                    }
+                  )}
+                </span>
+              </div>
+              <div className='flex items-center justify-between text-xs'>
+                <span className='text-muted-foreground'>回调后预计总到账</span>
+                <span className='text-foreground font-semibold tabular-nums'>
+                  {formatLocalCurrencyAmount(
+                    bonusPreview.totalUnits * usdExchangeRate,
+                    {
+                      digitsLarge: 2,
+                      digitsSmall: 2,
+                      abbreviate: false,
+                    }
+                  )}
                 </span>
               </div>
             </div>

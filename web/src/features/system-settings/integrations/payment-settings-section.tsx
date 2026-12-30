@@ -73,6 +73,7 @@ import { AmountDiscountVisualEditor } from './amount-discount-visual-editor'
 import { AmountOptionsVisualEditor } from './amount-options-visual-editor'
 import { CreemProductsVisualEditor } from './creem-products-visual-editor'
 import { PaymentMethodsVisualEditor } from './payment-methods-visual-editor'
+import { TopUpBonusVisualEditor } from './topup-bonus-visual-editor'
 import {
   formatJsonForEditor,
   getJsonError,
@@ -143,6 +144,20 @@ const paymentSchema = z.object({
     }
   }),
   AmountDiscount: z.string().superRefine((value, ctx) => {
+    const error = getJsonError(
+      value,
+      (parsed) =>
+        !!parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    )
+    if (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error,
+      })
+    }
+  }),
+  TopUpBonus: z.string().superRefine((value, ctx) => {
+    if (!value.trim()) return
     const error = getJsonError(
       value,
       (parsed) =>
@@ -257,6 +272,7 @@ export function PaymentSettingsSection({
     React.useState(true)
   const [amountDiscountVisualMode, setAmountDiscountVisualMode] =
     React.useState(true)
+  const [topUpBonusVisualMode, setTopUpBonusVisualMode] = React.useState(true)
   const [creemProductsVisualMode, setCreemProductsVisualMode] =
     React.useState(true)
   const [showComplianceDialog, setShowComplianceDialog] = React.useState(false)
@@ -369,6 +385,7 @@ export function PaymentSettingsSection({
       PayMethods: formatJsonForEditor(initialFormValues.PayMethods),
       AmountOptions: formatJsonForEditor(initialFormValues.AmountOptions),
       AmountDiscount: formatJsonForEditor(initialFormValues.AmountDiscount),
+      TopUpBonus: formatJsonForEditor(initialFormValues.TopUpBonus),
       CreemProducts: formatJsonForEditor(initialFormValues.CreemProducts),
     },
   })
@@ -426,6 +443,7 @@ export function PaymentSettingsSection({
       PayMethods: formatJsonForEditor(parsedDefaults.PayMethods),
       AmountOptions: formatJsonForEditor(parsedDefaults.AmountOptions),
       AmountDiscount: formatJsonForEditor(parsedDefaults.AmountDiscount),
+      TopUpBonus: formatJsonForEditor(parsedDefaults.TopUpBonus),
       CreemProducts: formatJsonForEditor(parsedDefaults.CreemProducts),
     })
   }, [defaultsSignature, form])
@@ -444,6 +462,7 @@ export function PaymentSettingsSection({
       PayMethods: values.PayMethods.trim(),
       AmountOptions: values.AmountOptions.trim(),
       AmountDiscount: values.AmountDiscount.trim(),
+      TopUpBonus: values.TopUpBonus.trim(),
       StripeApiSecret: values.StripeApiSecret.trim(),
       StripeWebhookSecret: values.StripeWebhookSecret.trim(),
       StripePriceId: values.StripePriceId.trim(),
@@ -491,6 +510,7 @@ export function PaymentSettingsSection({
       PayMethods: initialRef.current.PayMethods.trim(),
       AmountOptions: initialRef.current.AmountOptions.trim(),
       AmountDiscount: initialRef.current.AmountDiscount.trim(),
+      TopUpBonus: initialRef.current.TopUpBonus.trim(),
       StripeApiSecret: initialRef.current.StripeApiSecret.trim(),
       StripeWebhookSecret: initialRef.current.StripeWebhookSecret.trim(),
       StripePriceId: initialRef.current.StripePriceId.trim(),
@@ -604,6 +624,17 @@ export function PaymentSettingsSection({
       updates.push({
         key: 'payment_setting.amount_discount',
         value: sanitized.AmountDiscount,
+      })
+    }
+
+    if (
+      sanitized.TopUpBonus &&
+      normalizeJsonForComparison(sanitized.TopUpBonus) !==
+        normalizeJsonForComparison(initial.TopUpBonus)
+    ) {
+      updates.push({
+        key: 'payment_setting.topup_bonus',
+        value: sanitized.TopUpBonus,
       })
     }
 
@@ -925,8 +956,9 @@ export function PaymentSettingsSection({
           />
           <Tabs defaultValue='general' className='min-w-0'>
             <div className='overflow-x-auto pb-1'>
-              <TabsList className='grid min-w-[44rem] grid-cols-6'>
+              <TabsList className='grid min-w-[50rem] grid-cols-7'>
                 <TabsTrigger value='general'>{t('General')}</TabsTrigger>
+                <TabsTrigger value='topup-bonus'>充值返利</TabsTrigger>
                 <TabsTrigger value='epay'>Epay</TabsTrigger>
                 <TabsTrigger value='stripe'>{t('Stripe')}</TabsTrigger>
                 <TabsTrigger value='creem'>Creem</TabsTrigger>
@@ -1760,6 +1792,73 @@ export function PaymentSettingsSection({
                 payMethods={waffoPayMethods}
                 onPayMethodsChange={setWaffoPayMethods}
               />
+            </TabsContent>
+
+            <TabsContent
+              value='topup-bonus'
+              className={paymentTabContentClassName}
+            >
+              <div className='space-y-4'>
+                <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between'>
+                  <div>
+                    <h3 className='text-lg font-medium'>充值返利活动设置</h3>
+                    <p className='text-muted-foreground text-sm'>
+                      自定义限时或长期阶梯返利规则、快捷红包档位与生效在线支付通道
+                    </p>
+                  </div>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() =>
+                      setTopUpBonusVisualMode(!topUpBonusVisualMode)
+                    }
+                    className='w-full sm:w-auto'
+                  >
+                    {topUpBonusVisualMode ? (
+                      <>
+                        <Code2 className='mr-2 h-3 w-3' />
+                        {t('JSON Editor')}
+                      </>
+                    ) : (
+                      <>
+                        <Eye className='mr-2 h-3 w-3' />
+                        {t('Visual Editor')}
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                <FormField
+                  control={form.control}
+                  name='TopUpBonus'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormControl>
+                        {topUpBonusVisualMode ? (
+                          <TopUpBonusVisualEditor
+                            value={field.value}
+                            onChange={field.onChange}
+                          />
+                        ) : (
+                          <JsonCodeEditor
+                            value={field.value}
+                            onChange={field.onChange}
+                            name={field.name}
+                            onBlur={field.onBlur}
+                            textareaRef={field.ref}
+                            heightClassName='h-80 min-h-80 max-h-96'
+                            aria-invalid={Boolean(
+                              form.formState.errors.TopUpBonus
+                            )}
+                          />
+                        )}
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
             </TabsContent>
           </Tabs>
         </SettingsForm>

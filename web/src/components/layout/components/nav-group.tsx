@@ -47,6 +47,8 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 
+import { cn } from '@/lib/utils'
+
 import { checkIsActive } from '../lib/url-utils'
 import type {
   NavCollapsible,
@@ -122,22 +124,56 @@ function NavBadge({ children }: { children: ReactNode }) {
  */
 function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
   const { isMobile, setOpenMobile } = useSidebar()
+  const isGold = item.highlight === 'gold'
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        isActive={checkIsActive(href, item)}
-        tooltip={item.title}
+        isActive={item.external ? false : checkIsActive(href, item)}
+        tooltip={item.badge ? `${item.title} · ${item.badge}` : item.title}
+        className={cn(
+          isGold &&
+            'h-auto min-h-10 border border-amber-400/90 bg-gradient-to-r from-amber-50/95 via-yellow-50/70 to-orange-50/80 py-1.5 text-amber-950 shadow-[0_0_12px_rgba(245,158,11,0.22)] hover:border-amber-500 hover:bg-amber-100/80 hover:text-amber-950 dark:border-amber-400/75 dark:from-amber-500/15 dark:via-yellow-500/10 dark:to-orange-500/15 dark:text-amber-200 dark:shadow-[0_0_12px_rgba(251,191,36,0.2)] dark:hover:border-amber-300 dark:hover:text-amber-100'
+        )}
         render={
-          <Link
-            to={item.url}
-            preload={isMobile ? false : undefined}
-            onClick={() => setOpenMobile(false)}
-          />
+          item.external ? (
+            <a
+              href={item.url as string}
+              target='_blank'
+              rel='noopener noreferrer'
+              onClick={() => setOpenMobile(false)}
+            />
+          ) : (
+            <Link
+              to={item.url}
+              preload={isMobile ? false : undefined}
+              onClick={() => setOpenMobile(false)}
+            />
+          )
         }
       >
-        {item.icon && <item.icon className='shrink-0' />}
-        <span className='min-w-0 flex-1 truncate'>{item.title}</span>
-        {item.badge && <NavBadge>{item.badge}</NavBadge>}
+        {item.icon && (
+          <item.icon
+            className={cn(
+              'shrink-0',
+              isGold && 'text-amber-500 dark:text-amber-400'
+            )}
+          />
+        )}
+        {isGold && item.badge ? (
+          <span className='flex min-w-0 flex-1 flex-col leading-tight group-data-[collapsible=icon]:hidden'>
+            <span className='truncate text-[13px] font-semibold'>
+              {item.title}
+            </span>
+            <span className='mt-0.5 inline-flex w-fit items-center rounded bg-gradient-to-r from-amber-500 to-orange-500 px-1.5 py-[1px] text-[10px] leading-tight font-semibold text-white'>
+              {item.badge}
+            </span>
+          </span>
+        ) : (
+          <>
+            <span className='min-w-0 flex-1 truncate'>{item.title}</span>
+            {item.badge && <NavBadge>{item.badge}</NavBadge>}
+          </>
+        )}
       </SidebarMenuButton>
     </SidebarMenuItem>
   )

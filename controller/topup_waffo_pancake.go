@@ -355,7 +355,9 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		return
 	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
+	baseQuota, quotaErr := validateTopUpQuota(req.Amount)
+	if quotaErr != nil {
+		paymentError(c, quotaErr)
 		return
 	}
 
@@ -377,15 +379,30 @@ func RequestWaffoPancakePay(c *gin.Context) {
 		return
 	}
 
+	nowUnix := time.Now().Unix()
+	bonusCalc := operation_setting.CalculateTopUpBonus(
+		operation_setting.GetTopUpBonusConfig(),
+		model.PaymentProviderWaffoPancake,
+		payMoney,
+		baseQuota,
+		nowUnix,
+	)
+	if err := model.ValidateTopUpQuotaCapacity(id, bonusCalc.TotalQuota); err != nil {
+		paymentError(c, err)
+		return
+	}
+
 	tradeNo := fmt.Sprintf("WAFFO_PANCAKE-%d-%d-%s", id, time.Now().UnixMilli(), randstr.String(6))
 	topUp := &model.TopUp{
 		UserId:          id,
 		Amount:          normalizeWaffoPancakeTopUpAmount(req.Amount),
 		Money:           payMoney,
+		BonusRate:       bonusCalc.Rate,
+		BonusQuota:      int64(bonusCalc.BonusQuota),
 		TradeNo:         tradeNo,
 		PaymentMethod:   model.PaymentMethodWaffoPancake,
 		PaymentProvider: model.PaymentProviderWaffoPancake,
-		CreateTime:      time.Now().Unix(),
+		CreateTime:      nowUnix,
 		Status:          common.TopUpStatusPending,
 	}
 	if err := topUp.Insert(); err != nil {

@@ -98,6 +98,19 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 
+	topUpBonusCfg := operation_setting.GetTopUpBonusConfig()
+	nowUnix := time.Now().Unix()
+	topUpBonusActive := operation_setting.IsTopUpBonusActiveAt(topUpBonusCfg, nowUnix)
+	var recentBonuses []model.RecentTopUpBonusItem
+	if topUpBonusActive && topUpBonusCfg.ShowRecentTicker {
+		if items, err := model.GetRecentTopUpBonuses(8); err == nil {
+			recentBonuses = items
+		}
+	}
+	if recentBonuses == nil {
+		recentBonuses = []model.RecentTopUpBonusItem{}
+	}
+
 	data := gin.H{
 		"enable_online_topup":              isEpayTopUpEnabled(),
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
@@ -122,6 +135,26 @@ func GetTopUpInfo(c *gin.Context) {
 		"amount_options":          operation_setting.GetPaymentSetting().AmountOptions,
 		"discount":                operation_setting.GetPaymentSetting().AmountDiscount,
 		"topup_link":              common.TopUpLink,
+		"topup_bonus": gin.H{
+			"enabled":              topUpBonusCfg.Enabled,
+			"active":               topUpBonusActive,
+			"title":                topUpBonusCfg.Title,
+			"badge_text":           topUpBonusCfg.BadgeText,
+			"sub_badge_text":       topUpBonusCfg.SubBadgeText,
+			"description":          topUpBonusCfg.Description,
+			"footer_note":          topUpBonusCfg.FooterNote,
+			"start_time":           topUpBonusCfg.StartTime,
+			"end_time":             topUpBonusCfg.EndTime,
+			"server_time":          nowUnix,
+			"threshold_mode":       topUpBonusCfg.ThresholdMode,
+			"max_pay_amount":       topUpBonusCfg.MaxPayAmount,
+			"max_bonus_amount":     topUpBonusCfg.MaxBonusAmount,
+			"applicable_providers": topUpBonusCfg.ApplicableProviders,
+			"tiers":                topUpBonusCfg.Tiers,
+			"presets":              topUpBonusCfg.Presets,
+			"show_recent_ticker":   topUpBonusCfg.ShowRecentTicker,
+			"recent_bonuses":       recentBonuses,
+		},
 	}
 	common.ApiSuccess(c, data)
 }
@@ -316,7 +349,9 @@ func RequestEpay(c *gin.Context) {
 		return
 	}
 	id := c.GetInt("id")
-	if rejectInvalidTopUpQuota(c, id, req.Amount) {
+	baseQuota, quotaErr := validateTopUpQuota(req.Amount)
+	if quotaErr != nil {
+		paymentError(c, quotaErr)
 		return
 	}
 
@@ -328,6 +363,19 @@ func RequestEpay(c *gin.Context) {
 	payMoney := getPayMoney(req.Amount, group)
 	if payMoney < 0.01 {
 		paymentError(c, common.NewMessage("Payment amount is too low"))
+		return
+	}
+
+	nowUnix := time.Now().Unix()
+	bonusCalc := operation_setting.CalculateTopUpBonus(
+		operation_setting.GetTopUpBonusConfig(),
+		model.PaymentProviderEpay,
+		payMoney,
+		baseQuota,
+		nowUnix,
+	)
+	if err := model.ValidateTopUpQuotaCapacity(id, bonusCalc.TotalQuota); err != nil {
+		paymentError(c, err)
 		return
 	}
 
@@ -370,10 +418,12 @@ func RequestEpay(c *gin.Context) {
 		UserId:          id,
 		Amount:          amount,
 		Money:           payMoney,
+		BonusRate:       bonusCalc.Rate,
+		BonusQuota:      int64(bonusCalc.BonusQuota),
 		TradeNo:         tradeNo,
 		PaymentMethod:   req.PaymentMethod,
 		PaymentProvider: model.PaymentProviderEpay,
-		CreateTime:      time.Now().Unix(),
+		CreateTime:      nowUnix,
 		Status:          common.TopUpStatusPending,
 	}
 	err = topUp.Insert()
@@ -382,7 +432,7 @@ func RequestEpay(c *gin.Context) {
 		paymentError(c, common.NewMessage("Failed to create order"))
 		return
 	}
-	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s amount=%d money=%.2f uri=%q params=%q", id, tradeNo, req.PaymentMethod, req.Amount, payMoney, uri, common.GetJsonString(params)))
+	logger.LogInfo(c.Request.Context(), common.LogText("Epay top-up order created user_id=%d trade_no=%s payment_method=%s amount=%d money=%.2f bonus_rate=%.4f bonus_quota=%d uri=%q params=%q", id, tradeNo, req.PaymentMethod, req.Amount, payMoney, bonusCalc.Rate, bonusCalc.BonusQuota, uri, common.GetJsonString(params)))
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": params, "url": uri})
 }
 

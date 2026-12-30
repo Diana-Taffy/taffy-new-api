@@ -276,6 +276,14 @@ export function RechargeRecordsCard({
                     {sign}
                     {formattedAmount}
                   </p>
+                  {record.bonus_quota && record.bonus_quota > 0 ? (
+                    <p className='text-[11px] font-medium text-rose-600 tabular-nums dark:text-rose-400'>
+                      含活动赠金 +{formatQuota(record.bonus_quota)}
+                      {record.bonus_rate && record.bonus_rate > 0
+                        ? ` (+${Math.round(record.bonus_rate * 10000) / 100}%)`
+                        : ''}
+                    </p>
+                  ) : null}
                   <p
                     className='text-muted-foreground truncate text-xs'
                     title={subtext}

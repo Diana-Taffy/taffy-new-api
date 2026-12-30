@@ -32,6 +32,7 @@ import { PaymentConfirmDialog } from './components/dialogs/payment-confirm-dialo
 import { RechargeFormCard } from './components/recharge-form-card'
 import { RechargeRecordsCard } from './components/recharge-records-card'
 import { SubscriptionPlansCard } from './components/subscription-plans-card'
+import { TopUpBonusBanner } from './components/topup-bonus-banner'
 import { WalletStatsCard } from './components/wallet-stats-card'
 import { DEFAULT_DISCOUNT_RATE, PAYMENT_TYPES } from './constants'
 import {
@@ -166,6 +167,14 @@ export function Wallet(props: WalletProps) {
     calculatePaymentAmount(amount, getCurrentPaymentType())
   }
 
+  // Handle bonus banner preset click
+  const handleSelectBonusAmount = (amount: number) => {
+    setTopupAmount(amount)
+    const matchedPreset = presetAmounts.find((p) => p.value === amount)
+    setSelectedPreset(matchedPreset ? matchedPreset.value : null)
+    calculatePaymentAmount(amount, getCurrentPaymentType())
+  }
+
   // Handle payment method selection
   const handlePaymentMethodSelect = async (method: PaymentMethod) => {
     setSelectedPaymentMethod(method)
@@ -281,6 +290,17 @@ export function Wallet(props: WalletProps) {
           <div className='mx-auto flex w-full max-w-7xl flex-col gap-4 sm:gap-5'>
             <WalletStatsCard user={user} loading={userLoading} />
 
+            {topupInfo?.topup_bonus?.active && (
+              <TopUpBonusBanner
+                bonus={topupInfo.topup_bonus}
+                selectedAmount={topupAmount}
+                onSelectAmount={handleSelectBonusAmount}
+                priceRatio={(status?.price as number) || 1}
+                usdExchangeRate={effectiveUsdExchangeRate}
+                discountMap={topupInfo.discount}
+              />
+            )}
+
             <div
               className={
                 showSubscriptionPanel
@@ -360,6 +380,7 @@ export function Wallet(props: WalletProps) {
         processing={processing || waffoProcessing || pancakeProcessing}
         discountRate={getDiscountRate()}
         usdExchangeRate={effectiveUsdExchangeRate}
+        topupBonus={topupInfo?.topup_bonus}
       />
 
       <BillingHistoryDialog

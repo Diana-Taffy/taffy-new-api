@@ -28,6 +28,8 @@ type WalletRechargeRecord struct {
 	Source        string  `json:"source"`
 	Action        string  `json:"action"`
 	QuotaDelta    int64   `json:"quota_delta"`
+	BonusQuota    int64   `json:"bonus_quota,omitempty"`
+	BonusRate     float64 `json:"bonus_rate,omitempty"`
 	Money         float64 `json:"money,omitempty"`
 	PaymentMethod string  `json:"payment_method,omitempty"`
 	TradeNo       string  `json:"trade_no,omitempty"`
@@ -272,8 +274,13 @@ func GetUserWalletRechargeRecords(userId int, source string, page int, pageSize 
 				ts = t.CreateTime
 			}
 			quotaDelta := int64(math.Round(float64(t.Amount) * qpu))
-			if quotaDelta <= 0 && t.Money > 0 {
+			if t.PaymentProvider == PaymentProviderStripe && t.Money > 0 {
 				quotaDelta = int64(math.Round(t.Money * qpu))
+			} else if quotaDelta <= 0 && t.Money > 0 {
+				quotaDelta = int64(math.Round(t.Money * qpu))
+			}
+			if t.BonusQuota > 0 {
+				quotaDelta += t.BonusQuota
 			}
 			method := strings.TrimSpace(t.PaymentMethod)
 			if method == "" {
@@ -284,6 +291,8 @@ func GetUserWalletRechargeRecords(userId int, source string, page int, pageSize 
 				Source:        WalletRecordSourceOnline,
 				Action:        "topup",
 				QuotaDelta:    quotaDelta,
+				BonusQuota:    t.BonusQuota,
+				BonusRate:     t.BonusRate,
 				Money:         t.Money,
 				PaymentMethod: method,
 				TradeNo:       t.TradeNo,

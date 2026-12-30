@@ -35,6 +35,7 @@ import {
   ServerCog,
   Settings,
   ShieldCheck,
+  Sparkles,
   Ticket,
   User,
   Users,
@@ -44,6 +45,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import type { SidebarBadges, SidebarData } from '@/components/layout/types'
+import { useStatus } from '@/hooks/use-status'
 import { ROLE } from '@/lib/roles'
 
 /**
@@ -54,6 +56,11 @@ import { ROLE } from '@/lib/roles'
  */
 export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
   const { t } = useTranslation()
+  const { status } = useStatus()
+  const newCanvasUrl =
+    typeof status?.new_canvas_url === 'string'
+      ? status.new_canvas_url.trim()
+      : 'https://huabu.taffcloud.xyz'
 
   return {
     navGroups: [
@@ -71,6 +78,19 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             icon: MessageSquare,
             type: 'chat-presets',
           },
+          ...(newCanvasUrl
+            ? [
+                {
+                  title: t('New Infinite Canvas'),
+                  url: newCanvasUrl,
+                  icon: Sparkles,
+                  external: true,
+                  badge: '漫剧必备',
+                  highlight: 'gold' as const,
+                  configUrls: ['/canvas'],
+                },
+              ]
+            : []),
           {
             title: t('Infinite Canvas'),
             url: '/canvas',
